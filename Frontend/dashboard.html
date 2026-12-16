@@ -97,7 +97,15 @@
             <option value="bg-danger">Offline</option>
             <option value="bg-warning">Degradado</option>
         </select>
-        <div id="statusChips" class="status-chips"></div>
+        <div class="status-filter-row">
+            <div id="statusChips" class="status-chips"></div>
+            <button id="openTrashBtn" class="trash-open-btn" type="button" title="Abrir lixeira" aria-label="Abrir lixeira">
+                <span class="btn-icon-wrap">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                </span>
+                Lixeira
+            </button>
+        </div>
     </div>
     <div class="groups-bar" aria-label="Grupos personalizados de hosts">
       <div class="groups-bar-label">
@@ -123,19 +131,6 @@
     <div class="hosts-toolbar">
       <div class="hosts-toolbar-main">
         <h2>Hosts</h2>
-        <span id="hostsCountBadge" class="hosts-count-badge" title="Total de hosts visíveis">0 hosts</span>
-        <button id="openBulkDeactivateBtn" class="trash-open-btn" type="button" title="Selecionar múltiplos hosts ativos para enviar à lixeira" aria-label="Mover hosts em lote para lixeira">
-            <span class="btn-icon-wrap">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
-            </span>
-            Mover para lixeira
-        </button>
-        <button id="openTrashBtn" class="trash-open-btn" type="button" title="Abrir lixeira" aria-label="Abrir lixeira">
-            <span class="btn-icon-wrap">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-            </span>
-            Lixeira
-        </button>
       </div>
 
       <div class="hosts-toolbar-actions">

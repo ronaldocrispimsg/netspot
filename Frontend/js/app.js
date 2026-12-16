@@ -1056,20 +1056,22 @@ function buildHostCardHTML(h) {
                     >
                     <span class="status-indicator ${statusColor}"></span>
                     <strong class="host-title">
-                        ${escapeHtml(h.name)}
-                        <small class="host-addr">(${escapeHtml(hostAddressLabel)})</small>
-                        <button
-                            class="copy-addr-btn"
-                            type="button"
-                            title="Copiar endereço (${escapeHtml(h.address)})"
-                            aria-label="Copiar endereço (${escapeHtml(h.address)})"
-                            onclick='copyHostAddress(${escapeJsSingleQuotedAttr(h.address)}, this, event)'
-                        >
-                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                                <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"></path>
-                            </svg>
-                        </button>
+                        <span class="host-name-text">${escapeHtml(h.name)}</span>
+                        <span class="host-addr-wrap">
+                            <small class="host-addr">(${escapeHtml(hostAddressLabel)})</small>
+                            <button
+                                class="copy-addr-btn"
+                                type="button"
+                                title="Copiar endereço (${escapeHtml(h.address)})"
+                                aria-label="Copiar endereço (${escapeHtml(h.address)})"
+                                onclick='copyHostAddress(${escapeJsSingleQuotedAttr(h.address)}, this, event)'
+                            >
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                    <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"></path>
+                                </svg>
+                            </button>
+                        </span>
                     </strong>
                 </div>
                 <div class="host-top-actions">
@@ -4207,11 +4209,6 @@ if (!isLoginPage) {
     const modalPortsContainer = document.getElementById("modalPortsContainer");
     if (modalAddPortBtn && modalPortsContainer) {
         modalAddPortBtn.addEventListener("click", () => addPortInput(modalPortsContainer, "", true));
-    }
-
-    const openBulkDeactivateBtn = document.getElementById("openBulkDeactivateBtn");
-    if (openBulkDeactivateBtn) {
-        openBulkDeactivateBtn.addEventListener("click", openBulkDeactivateModal);
     }
 
     const openTrashBtn = document.getElementById("openTrashBtn");
