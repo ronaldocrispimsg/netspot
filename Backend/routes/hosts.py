@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
 import asyncio
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
@@ -12,7 +14,8 @@ import xml.etree.ElementTree as ET
 import psutil
 from Backend.database import get_db
 from Backend.metrics import total_downtime, total_incidents, availability_last_10_min, compute_health, calculate_availability_from_incidents
-from Backend.models import CheckResult, Host, Alert, Incident, User, SNMPMetric
+from Backend.models import CheckResult, Host, Alert, Incident, User, SNMPMetric, HostGroup, HostGroupMember
+from Backend.routes.groups import visible_groups_query, attach_host_groups
 from Backend.checker import ping_host, tcp_check, http_check, resolve_dns_cached_sync
 from Backend.notifications import telegram_health_check
 from Backend.services.circuit_breaker import circuit_breaker
@@ -1185,32 +1188,91 @@ def network_import(
     }
 
 
-@router.get("/hosts/list")
-def list_hosts(db: Session = Depends(get_db), user: str = Depends(get_current_user)):
-    hosts = db.query(Host).filter(Host.active.is_(True)).all()
-    open_incident_hosts = {
-        row[0]
-        for row in db.query(Incident.host_name)
-        .filter(Incident.status == "OPEN")
-        .all()
-    }
+_STATUS_PARAM_MAP = {
+    "up": "UP",
+    "online": "UP",
+    "bg-success": "UP",
+    "down": "DOWN",
+    "offline": "DOWN",
+    "bg-danger": "DOWN",
+    "degraded": "DEGRADED",
+    "degradado": "DEGRADED",
+    "degradados": "DEGRADED",
+    "bg-warning": "DEGRADED",
+}
 
-    # Batch de incidentes recentes (últimos 10 min) para eliminar N+1 queries de availability
+
+def _normalize_host_status_param(raw_status: str | None) -> str | None:
+    clean = (raw_status or "").strip().lower()
+    if not clean or clean == "all":
+        return None
+    mapped = _STATUS_PARAM_MAP.get(clean)
+    if not mapped:
+        raise HTTPException(status_code=400, detail="Status de filtro inválido")
+    return mapped
+
+
+def _build_hosts_base_query(
+    db: Session,
+    user: User,
+    group_id: int | None = None,
+    search: str | None = None,
+):
+    query = db.query(Host).filter(Host.active.is_(True))
+
+    if group_id is not None:
+        grp = visible_groups_query(db, user).filter(HostGroup.id == group_id).first()
+        if not grp:
+            raise HTTPException(status_code=404, detail="Grupo não encontrado")
+        query = query.join(HostGroupMember, HostGroupMember.host_id == Host.id).filter(
+            HostGroupMember.group_id == group_id
+        )
+
+    clean_search = (search or "").strip()
+    if clean_search:
+        term = f"%{clean_search}%"
+        query = query.filter(
+            or_(
+                Host.name.ilike(term),
+                Host.address.ilike(term),
+                Host.last_resolved_ip.ilike(term),
+            )
+        )
+
+    return query
+
+
+def _enrich_hosts_for_response(db: Session, hosts: list[Host], user: User) -> list[Host]:
+    if not hosts:
+        return []
+
+    host_names = [h.name for h in hosts if h.name]
+    open_incident_hosts = set()
+    incidents_by_host: dict[str, list[Incident]] = {}
+
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     since = now - timedelta(minutes=10)
-    recent_incidents = (
-        db.query(Incident)
-        .filter(
-            Incident.started_time <= now,
-            (Incident.ended_time == None) | (Incident.ended_time >= since)
-        )
-        .all()
-    )
-    incidents_by_host = {}
-    for inc in recent_incidents:
-        incidents_by_host.setdefault(inc.host_name, []).append(inc)
 
-    # Métricas em tempo real no objeto antes de enviar
+    if host_names:
+        open_incident_hosts = {
+            row[0]
+            for row in db.query(Incident.host_name)
+            .filter(Incident.status == "OPEN", Incident.host_name.in_(host_names))
+            .all()
+        }
+
+        recent_incidents = (
+            db.query(Incident)
+            .filter(
+                Incident.host_name.in_(host_names),
+                Incident.started_time <= now,
+                (Incident.ended_time == None) | (Incident.ended_time >= since),
+            )
+            .all()
+        )
+        for inc in recent_incidents:
+            incidents_by_host.setdefault(inc.host_name, []).append(inc)
+
     for h in hosts:
         h.ports = _host_ports(h)
         h.url = h.http_url
@@ -1224,7 +1286,78 @@ def list_hosts(db: Session = Depends(get_db), user: str = Depends(get_current_us
         h.icmp_blocked_but_service_up = bool(getattr(h, "icmp_blocked_but_service_up", False))
         h.has_open_incident = h.name in open_incident_hosts
 
+    attach_host_groups(db, hosts, user)
     return hosts
+
+
+@router.get("/hosts/list")
+def list_hosts(
+    group_id: int | None = Query(default=None),
+    status: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    query = _build_hosts_base_query(db, user, group_id=group_id, search=search)
+    normalized_status = _normalize_host_status_param(status)
+    if normalized_status:
+        query = query.filter(Host.status == normalized_status)
+
+    hosts = query.order_by(Host.name.asc()).all()
+    return _enrich_hosts_for_response(db, hosts, user)
+
+
+@router.get("/hosts/paged")
+def list_hosts_paged(
+    group_id: int | None = Query(default=None),
+    status: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=24, ge=1, le=200),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    base_query = _build_hosts_base_query(db, user, group_id=group_id, search=search)
+
+    grouped_rows = base_query.with_entities(Host.status, func.count(Host.id)).group_by(Host.status).all()
+    status_counts = {"all": 0, "UP": 0, "DEGRADED": 0, "DOWN": 0}
+    for row_status, row_count in grouped_rows:
+        cnt = int(row_count or 0)
+        status_counts["all"] += cnt
+        if row_status in status_counts:
+            status_counts[row_status] += cnt
+
+    normalized_status = _normalize_host_status_param(status)
+    if normalized_status:
+        filtered_query = base_query.filter(Host.status == normalized_status)
+        total = int(status_counts.get(normalized_status, 0))
+    else:
+        filtered_query = base_query
+        total = int(status_counts["all"])
+
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+    safe_page = min(page, total_pages)
+
+    hosts = (
+        filtered_query
+        .order_by(Host.name.asc())
+        .offset((safe_page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    enriched_hosts = _enrich_hosts_for_response(db, hosts, user)
+
+    return {
+        "items": enriched_hosts,
+        "total": total,
+        "page": safe_page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "group_id": group_id,
+        "status": normalized_status or "all",
+        "search": (search or "").strip(),
+        "status_counts": status_counts,
+    }
 
 
 @router.post("/host/check/{host_name}")
@@ -1510,6 +1643,7 @@ def hard_delete_host(
             detail="Host ativo não pode ser removido permanentemente. Mova para lixeira antes.",
         )
 
+    db.query(HostGroupMember).filter(HostGroupMember.host_id == host.id).delete(synchronize_session=False)
     db.query(CheckResult).filter(CheckResult.host_id == host.id).delete(synchronize_session=False)
     db.query(Alert).filter(Alert.host_id == host.id).delete(synchronize_session=False)
     db.query(SNMPMetric).filter(SNMPMetric.host_id == host.id).delete(synchronize_session=False)
@@ -1534,6 +1668,7 @@ def empty_trash(
     trash_ids = [h.id for h in trash_hosts]
     trash_names = [h.name for h in trash_hosts]
 
+    db.query(HostGroupMember).filter(HostGroupMember.host_id.in_(trash_ids)).delete(synchronize_session=False)
     db.query(CheckResult).filter(CheckResult.host_id.in_(trash_ids)).delete(synchronize_session=False)
     db.query(Alert).filter(Alert.host_id.in_(trash_ids)).delete(synchronize_session=False)
     db.query(SNMPMetric).filter(SNMPMetric.host_id.in_(trash_ids)).delete(synchronize_session=False)
