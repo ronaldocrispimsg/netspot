@@ -1,7 +1,7 @@
 # NetSpot - Sistema Inteligente de Monitoramento de Rede (NOC Lite)
 
 ![NetSpot Architecture](https://img.shields.io/badge/Architecture-Clean%20Architecture-blue)
-![Release](https://img.shields.io/badge/Release-v1.2.0-blue)
+![Release](https://img.shields.io/badge/Release-v1.2.1-blue)
 ![Python](https://img.shields.io/badge/Backend-FastAPI%20%7C%20Python%203.11%2F3.12-green)
 ![Docker](https://img.shields.io/badge/Container-Docker%20%26%20Docker%20Compose-blueviolet)
 ![Tests](https://img.shields.io/badge/Tests-93%2F93%20Passed%20(100%25)-brightgreen)
@@ -17,6 +17,7 @@ O sistema combina monitoramento ativo e passivo (**ICMP Ping, Portas TCP, HTTP/H
 > - [`docs/analise_projeto_netspot_wazlawick.html`](docs/analise_projeto_netspot_wazlawick.html): Documento de Análise e Projeto de Sistemas Orientados a Objetos do NetSpot (Método Wazlawick).
 > - [`docs/funcionalidades.md`](docs/funcionalidades.md): Especificação técnica exaustiva de cada módulo e regra de negócio.
 > - [`docs/kathara.md`](docs/kathara.md): Topologia e guia de execução nos laboratórios experimentais emulados Kathará (40 hosts e 126 hosts).
+> - [`docs/RELEASE_NOTES_v1.2.1.md`](docs/RELEASE_NOTES_v1.2.1.md): Notas da versão v1.2.1 (template Telegram, bootstrap automático do n8n via `.env` e fixação de imagem).
 > - [`docs/RELEASE_NOTES_v1.2.0.md`](docs/RELEASE_NOTES_v1.2.0.md): Histórico e notas da versão estável v1.2.0 (grupos personalizados, paginação server-side e UI polida).
 > - [`docs/RELEASE_NOTES_v1.1.0.md`](docs/RELEASE_NOTES_v1.1.0.md): Histórico e notas da versão estável v1.1.0 consolidada.
 

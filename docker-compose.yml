@@ -89,9 +89,10 @@ services:
     restart: always
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n
+    image: docker.n8n.io/n8nio/n8n:3.6.5
     container_name: netspot-n8n
     user: root
+    entrypoint: ["tini", "--", "/docker-entrypoint-netspot.sh"]
     ports:
       - "127.0.0.1:5678:5678"
     cap_add:
@@ -106,6 +107,8 @@ services:
       - .env
     volumes:
       - ./N8N/data:/root/.n8n
+      - ./N8N/entrypoint.sh:/docker-entrypoint-netspot.sh:ro
+      - ./N8N/workflows/netspot_notifications_workflow.json:/workflows/netspot_notifications_workflow.json:ro
     environment:
       - N8N_BASIC_AUTH_ACTIVE=true
       - N8N_BASIC_AUTH_USER=${N8N_BASIC_AUTH_USER:-admin}
