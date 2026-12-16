@@ -12,6 +12,9 @@ def _utcnow_naive():
 
 class Host(Base):
     __tablename__ = "hosts"
+    __table_args__ = (
+        Index("ix_hosts_active_status", "active", "status"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, unique=True, index=True)
@@ -54,6 +57,7 @@ class Host(Base):
     last_check = Column(DateTime)
 
     checks = relationship("CheckResult", back_populates="host")
+    group_memberships = relationship("HostGroupMember", back_populates="host", cascade="all, delete-orphan")
     health_score = Column(Integer, default=0)
     severity = Column(String, default="UNKNOWN")
     last_preventive_alert = Column(DateTime, nullable=True)
@@ -182,3 +186,42 @@ class SNMPMetric(Base):
     network_total_bps = Column(Float, nullable=True)
 
     timestamp = Column(DateTime, default=_utcnow_naive, index=True)
+
+
+class HostGroup(Base):
+    __tablename__ = "host_groups"
+    __table_args__ = (
+        Index("ix_host_groups_scope_name", "is_global", "created_by", "name_normalized"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(80), nullable=False)
+    name_normalized = Column(String(80), nullable=False, index=True)
+    color = Column(String(16), nullable=True, default="#1a73e8")
+    icon = Column(String(32), nullable=True, default="folder")
+    is_global = Column(Boolean, nullable=False, default=True)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_at = Column(DateTime, default=_utcnow_naive, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow_naive, onupdate=_utcnow_naive, nullable=False)
+
+    members = relationship(
+        "HostGroupMember",
+        back_populates="group",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class HostGroupMember(Base):
+    __tablename__ = "host_group_members"
+    __table_args__ = (
+        Index("ix_host_group_members_host_group", "host_id", "group_id"),
+    )
+
+    group_id = Column(Integer, ForeignKey("host_groups.id", ondelete="CASCADE"), primary_key=True)
+    host_id = Column(Integer, ForeignKey("hosts.id", ondelete="CASCADE"), primary_key=True)
+    added_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    added_at = Column(DateTime, default=_utcnow_naive, nullable=False)
+
+    group = relationship("HostGroup", back_populates="members")
+    host = relationship("Host", back_populates="group_memberships")

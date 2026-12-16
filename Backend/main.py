@@ -12,6 +12,7 @@ from Backend.models import Base, User
 from Backend.monitor_engine import monitor_engine
 from Backend.routes.hosts import router as hosts_router
 from Backend.routes.health import router as health_router
+from Backend.routes.groups import router as groups_router
 from Backend.snmp_engine import reset_snmp_backoff
 from Backend.security import hash_password
 from Backend.mq_manager import mq_manager
@@ -141,8 +142,9 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# 1. Registro de Rotas (Hosts & Healthcheck /healthz)
+# 1. Registro de Rotas (Hosts, Grupos & Healthcheck /healthz)
 app.include_router(hosts_router)
+app.include_router(groups_router)
 app.include_router(health_router)
 
 cors_origins_env = os.getenv("CORS_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080,http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000")

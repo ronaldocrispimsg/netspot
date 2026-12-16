@@ -57,3 +57,25 @@ class BulkDeactivateRequest(BaseModel):
     host_names: Optional[List[str]] = None
 
 
+class HostGroupCreate(BaseModel):
+    name: str
+    color: Optional[str] = "#1a73e8"
+    icon: Optional[str] = "folder"
+    is_global: Optional[bool] = None
+
+
+class HostGroupUpdate(BaseModel):
+    name: Optional[str] = None
+    color: Optional[str] = None
+    icon: Optional[str] = None
+
+
+class HostGroupMembersRequest(BaseModel):
+    host_ids: List[int]
+
+
+class HostGroupsSyncRequest(BaseModel):
+    group_ids: List[int]
+
+
+

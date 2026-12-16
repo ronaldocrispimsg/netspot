@@ -174,6 +174,7 @@ async function runTaskOnce(taskName, taskFn) {
 
 async function runLightRefresh() {
     await Promise.all([
+        runTaskOnce("groups", loadHostGroups),
         runTaskOnce("hosts", loadHosts),
         runTaskOnce("alerts", checkAlerts),
         runTaskOnce("summary", loadDashboardSummary)
@@ -452,6 +453,32 @@ async function changePassword() {
 const currentHostsMap = new Map();
 const pendingDeletedHostNames = new Set();
 let hostsListRequestId = 0;
+
+const MAX_VISIBLE_GROUP_CHIPS = 6;
+const HOST_FILTER_GROUP_KEY = "netspot_active_group_id";
+const HOST_FILTER_STATUS_KEY = "netspot_active_status_filter";
+const HOST_FILTER_PAGE_SIZE_KEY = "netspot_hosts_page_size";
+
+const hostListState = {
+    groupId: null,
+    status: "all",
+    search: "",
+    page: 1,
+    pageSize: 24,
+    total: 0,
+    totalPages: 1,
+    statusCounts: { all: 0, UP: 0, DEGRADED: 0, DOWN: 0 }
+};
+
+let hostGroupsCache = [];
+const hostGroupsById = new Map();
+const selectedHostIds = new Set();
+let hostSearchDebounceTimer = null;
+let editingGroupId = null;
+let deletingGroupId = null;
+let assignGroupsContext = { mode: "single", hostId: null, hostIds: [], hostName: "" };
+let selectedGroupColor = "#1a73e8";
+let selectedGroupIcon = "folder";
 const hostForm = document.getElementById("hostForm");
 const portsContainer = document.getElementById("portsContainer");
 const addPortBtn = document.getElementById("addPortBtn");
@@ -615,6 +642,8 @@ if (hostForm) {
                 if (httpEnabledInput) httpEnabledInput.checked = true;
                 if (snmpEnabledInput) snmpEnabledInput.checked = false;
                 resetCreatePorts();
+                closeCreateHostModal();
+                loadHostGroups();
                 loadHosts();
                 loadTrashHosts();
                 showToast("success", "Host cadastrado com sucesso.");
@@ -857,7 +886,7 @@ async function importSelectedLanHosts() {
             createdAddresses.has(host.address) ? { ...host, already_exists: true } : host
         );
         renderDiscoveredLanHosts();
-        await loadHosts();
+        await Promise.all([loadHostGroups(), loadHosts()]);
         showToast("success", `${data.created} host(s) importado(s) com sucesso.`);
     } catch (err) {
         console.error("Erro ao importar hosts:", err);
@@ -1008,12 +1037,23 @@ function buildHostCardHTML(h) {
             <canvas id="snmp-chart-${escapeHtml(h.name)}" height="120" role="img" aria-label="Histórico de métricas SNMP do host ${escapeHtml(h.name)}">Gráfico de métricas SNMP indisponível em modo texto.</canvas>
         </div>
     ` : "";
+    const isSelected = selectedHostIds.has(Number(h.id));
+    const groupsBadgesHtml = buildHostGroupsBadgesHTML(h);
 
     return `
         <!-- Header: identificação + indicadores rápidos -->
         <div class="host-card-header">
             <div class="host-top-line">
                 <div class="host-title-wrap">
+                    <input
+                        type="checkbox"
+                        class="host-select-check"
+                        data-host-id="${Number(h.id)}"
+                        ${isSelected ? "checked" : ""}
+                        title="Selecionar host para ações em lote"
+                        aria-label="Selecionar host ${escapeHtml(h.name)}"
+                        onchange="toggleHostSelection(${Number(h.id)}, this.checked)"
+                    >
                     <span class="status-indicator ${statusColor}"></span>
                     <strong class="host-title">
                         ${escapeHtml(h.name)}
@@ -1051,6 +1091,7 @@ function buildHostCardHTML(h) {
                 <div class="host-meta-item"><small>Último check</small><strong>${formatCheckTime(h.last_check)}</strong></div>
                 <div class="host-meta-item"><small>Último SNMP</small><strong>${formatCheckTime(h.last_snmp_check)}</strong></div>
             </div>
+            <div class="host-groups-row">${groupsBadgesHtml}</div>
         </div>
 
         <div class="face-nav">
@@ -1060,6 +1101,7 @@ function buildHostCardHTML(h) {
                 <button type="button" class="face-pill" data-face-num="3" role="tab" aria-selected="false" title="Face 3: Hardware e telemetria SNMP" onclick='setHostFace(${escapeJsSingleQuotedAttr(h.name)}, 3)'>SNMP</button>
             </div>
             <div class="icon-actions">
+                <button class="icon-btn" type="button" title="Adicionar ao grupo..." aria-label="Adicionar ao grupo" onclick='openHostGroupsModal(${Number(h.id)}, ${escapeJsSingleQuotedAttr(h.name)})'>${iconSvg("groups")}</button>
                 <button class="icon-btn" type="button" title="Histórico recente" aria-label="Histórico recente" onclick='toggleHistory(${escapeJsSingleQuotedAttr(h.name)})'>${iconSvg("history")}</button>
                 <button class="icon-btn" type="button" title="Gráfico de latência" aria-label="Gráfico de latência" onclick='toggleLatencyChart(${escapeJsSingleQuotedAttr(h.name)})'>${iconSvg("latency")}</button>
                 ${snmpConfigured ? `<button class="icon-btn" type="button" title="Gráfico SNMP" aria-label="Gráfico SNMP" onclick='toggleSnmpChart(${escapeJsSingleQuotedAttr(h.name)})'>${iconSvg("snmp")}</button>` : ""}
@@ -1187,8 +1229,25 @@ function updateHostCardInPlace(card, h) {
 
     // 1. Preservar o estado da face ativa e atualizar a classe visual do card
     const currentFace = card.dataset.face || "1";
-    card.className = `card ${visualState.cardClass}`;
+    const isSelected = selectedHostIds.has(Number(h.id));
+    card.className = `card ${visualState.cardClass}${isSelected ? " is-selected" : ""}`;
     card.dataset.face = currentFace;
+
+    const selectCheck = card.querySelector(".host-select-check");
+    if (selectCheck) {
+        selectCheck.checked = isSelected;
+    }
+
+    const headerEl = card.querySelector(".host-card-header");
+    if (headerEl) {
+        let groupsRow = headerEl.querySelector(".host-groups-row");
+        if (!groupsRow) {
+            groupsRow = document.createElement("div");
+            groupsRow.className = "host-groups-row";
+            headerEl.appendChild(groupsRow);
+        }
+        groupsRow.innerHTML = buildHostGroupsBadgesHTML(h);
+    }
 
     // 2. Indicador de status (bolinha verde/vermelha/amarela) e endereço/IP resolvido
     const statusIndicator = card.querySelector(".status-indicator");
@@ -1530,9 +1589,22 @@ function buildNocTableRowHTML(h) {
     const incidentHtml = h.has_open_incident
         ? `<span class="noc-incident-dot" title="Existe incidente em aberto para este host" aria-label="Incidente em aberto"><span aria-hidden="true">!</span></span>`
         : "";
+    const isSelected = selectedHostIds.has(Number(h.id));
+    const groupsBadgesHtml = buildHostGroupsBadgesHTML(h);
 
     return `
-      <tr id="row-${escapeHtml(h.name)}" class="noc-row ${visualState.cardClass}" data-host-name="${escapeHtml(h.name)}">
+      <tr id="row-${escapeHtml(h.name)}" class="noc-row ${visualState.cardClass}${isSelected ? " is-selected" : ""}" data-host-name="${escapeHtml(h.name)}" data-host-id="${Number(h.id)}">
+        <td class="noc-col-select">
+          <input
+            type="checkbox"
+            class="host-select-check"
+            data-host-id="${Number(h.id)}"
+            ${isSelected ? "checked" : ""}
+            title="Selecionar host"
+            aria-label="Selecionar host ${escapeHtml(h.name)}"
+            onchange="toggleHostSelection(${Number(h.id)}, this.checked)"
+          >
+        </td>
         <td class="noc-col-status">
           <div class="noc-status-cell">
             <span class="status-indicator ${statusDot}"></span>
@@ -1558,6 +1630,7 @@ function buildNocTableRowHTML(h) {
                 </svg>
               </button>
             </span>
+            ${groupsBadgesHtml ? `<div class="host-groups-row">${groupsBadgesHtml}</div>` : ""}
           </div>
         </td>
         <td class="noc-col-health">
@@ -1585,6 +1658,9 @@ function buildNocTableRowHTML(h) {
         </td>
         <td class="noc-col-actions">
           <div class="noc-actions-cell">
+            <button class="noc-action-btn" type="button" title="Adicionar ao grupo..." aria-label="Adicionar ao grupo" onclick='openHostGroupsModal(${Number(h.id)}, ${escapeJsSingleQuotedAttr(h.name)})'>
+              ${iconSvg("groups")}
+            </button>
             <button class="noc-action-btn" type="button" title="Focar no Card 3D" aria-label="Focar no Card 3D" onclick='focusHostCard(${escapeJsSingleQuotedAttr(h.name)})'>
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
             </button>
@@ -1605,7 +1681,7 @@ function renderNocTable(hosts) {
     if (!tbody) return;
 
     if (!Array.isArray(hosts) || hosts.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="noc-table-empty">Nenhum host monitorado no momento.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="noc-table-empty">Nenhum host encontrado para os filtros aplicados.</td></tr>';
         return;
     }
 
@@ -1644,6 +1720,7 @@ function buildSkeletonTableRowsHTML() {
     return Array(6).fill(0).map(() => `
         <tr class="skeleton-row" aria-hidden="true">
             <td><div class="skeleton-dot"></div></td>
+            <td><div class="skeleton-dot"></div></td>
             <td><div class="skeleton-line" style="width: 130px;"></div></td>
             <td><div class="skeleton-bar" style="width: 85px;"></div></td>
             <td><div class="skeleton-line" style="width: 55px;"></div></td>
@@ -1670,8 +1747,23 @@ async function loadHosts() {
 
     const thisRequestId = ++hostsListRequestId;
 
+    const params = new URLSearchParams();
+    params.set("page", String(hostListState.page || 1));
+    params.set("page_size", String(hostListState.pageSize || 24));
+    if (hostListState.groupId !== null && hostListState.groupId !== undefined) {
+        params.set("group_id", String(hostListState.groupId));
+    }
+    const apiStatus = statusFilterToApi(hostListState.status);
+    if (apiStatus) {
+        params.set("status", apiStatus);
+    }
+    const searchClean = String(hostListState.search || "").trim();
+    if (searchClean) {
+        params.set("search", searchClean);
+    }
+
     try {
-        const res = await fetchWithAuth(`${API}/hosts/list`);
+        const res = await fetchWithAuth(`${API}/hosts/paged?${params.toString()}`);
         if (!res) {
             if (!div.querySelector(".card")) {
                 div.innerHTML = "<div class='ui-state ui-state-warning'>Não foi possível carregar os hosts.</div>";
@@ -1679,12 +1771,37 @@ async function loadHosts() {
             return;
         }
 
-        const rawHosts = await res.json();
+        if (res.status === 404 && hostListState.groupId !== null) {
+            hostListState.groupId = null;
+            hostListState.page = 1;
+            persistHostFilterPreferences();
+            renderCustomGroupsBar();
+            await loadHosts();
+            return;
+        }
+
+        const payload = await res.json();
         // Se uma requisição mais recente já foi iniciada, descarta a resposta obsoleta (previne race conditions)
         if (thisRequestId !== hostsListRequestId) return;
 
-        if (!Array.isArray(rawHosts)) {
+        const rawHosts = Array.isArray(payload) ? payload : (Array.isArray(payload?.items) ? payload.items : null);
+        if (!rawHosts) {
             return;
+        }
+
+        if (!Array.isArray(payload)) {
+            hostListState.total = Number(payload.total) || 0;
+            hostListState.page = Number(payload.page) || 1;
+            hostListState.pageSize = Number(payload.page_size) || hostListState.pageSize;
+            hostListState.totalPages = Math.max(1, Number(payload.total_pages) || 1);
+            if (payload.status_counts && typeof payload.status_counts === "object") {
+                hostListState.statusCounts = {
+                    all: Number(payload.status_counts.all) || 0,
+                    UP: Number(payload.status_counts.UP) || 0,
+                    DEGRADED: Number(payload.status_counts.DEGRADED) || 0,
+                    DOWN: Number(payload.status_counts.DOWN) || 0,
+                };
+            }
         }
 
         // Blindagem contra race conditions: filtra imediatamente qualquer host com exclusão pendente
@@ -1698,17 +1815,38 @@ async function loadHosts() {
                 cardNode.remove();
             }
             currentHostsMap.clear();
-            div.innerHTML = "<div class='ui-state ui-state-empty'>Nenhum host cadastrado ainda.</div>";
-            const tbody = document.getElementById("nocTableBody");
-            if (tbody) tbody.innerHTML = '<tr><td colspan="9" class="noc-table-empty">Nenhum host monitorado no momento.</td></tr>';
-            const countBadge = document.getElementById("hostsCountBadge");
-            if (countBadge) {
-                countBadge.textContent = "0 hosts";
-                countBadge.classList.remove("is-filtered");
+
+            const hasFilters = hasActiveHostFilters();
+            const emptyState = document.getElementById("hostsEmptyState");
+            const tbodyEl = document.getElementById("nocTableBody");
+
+            if (hasFilters) {
+                div.innerHTML = "";
+                if (tbodyEl) tbodyEl.innerHTML = '<tr><td colspan="10" class="noc-table-empty">Nenhum host corresponde aos filtros aplicados.</td></tr>';
+                if (emptyState) {
+                    const desc = emptyState.querySelector(".empty-state-desc");
+                    if (desc) {
+                        desc.textContent = hostListState.groupId !== null
+                            ? "Este grupo não possui hosts compatíveis com os filtros atuais."
+                            : "Nenhum dispositivo corresponde aos critérios de pesquisa ou filtros aplicados.";
+                    }
+                    emptyState.classList.remove("hidden");
+                }
+            } else {
+                div.innerHTML = "<div class='ui-state ui-state-empty'>Nenhum host cadastrado ainda.</div>";
+                if (tbodyEl) tbodyEl.innerHTML = '<tr><td colspan="10" class="noc-table-empty">Nenhum host monitorado no momento.</td></tr>';
+                if (emptyState) emptyState.classList.add("hidden");
             }
+
+            updateHostsCountBadge(0);
             updateStatusChipCounts();
+            renderHostsPagination();
+            updateBulkSelectionBar();
             return;
         }
+
+        const emptyState = document.getElementById("hostsEmptyState");
+        if (emptyState) emptyState.classList.add("hidden");
 
         if (div.querySelector(".ui-state") || div.querySelector(".skeleton-wrap")) {
             div.innerHTML = "";
@@ -1720,7 +1858,7 @@ async function loadHosts() {
             currentHostsMap.set(h.name, h);
         }
 
-        // 1. Remover apenas cards de hosts que foram efetivamente excluídos e liberar instâncias Chart.js
+        // 1. Remover apenas cards que saíram da página/filtro atual e liberar instâncias Chart.js
         const existingCardNodes = Array.from(div.querySelectorAll(".card"));
         for (const cardNode of existingCardNodes) {
             const cardHostName = cardNode.id.replace("card-", "");
@@ -1730,7 +1868,7 @@ async function loadHosts() {
             }
         }
 
-        // 2. Criar ou Atualizar cirurgicamente (in-place) cada card de host
+        // 2. Criar ou Atualizar cirurgicamente (in-place) cada card de host mantendo a ordenação
         for (const h of hosts) {
             if (pendingDeletedHostNames.has(h.name)) continue;
 
@@ -1739,7 +1877,8 @@ async function loadHosts() {
 
             if (isNewCard) {
                 card = document.createElement("div");
-                card.className = `card ${hostVisualState(h).cardClass}`;
+                const isSelected = selectedHostIds.has(Number(h.id));
+                card.className = `card ${hostVisualState(h).cardClass}${isSelected ? " is-selected" : ""}`;
                 card.id = `card-${h.name}`;
                 card.dataset.face = "1";
                 card.innerHTML = buildHostCardHTML(h);
@@ -1747,6 +1886,7 @@ async function loadHosts() {
                 updateHostFace(h.name, 1);
             } else {
                 updateHostCardInPlace(card, h);
+                div.appendChild(card);
             }
 
             // Atualiza checks de Ping / TCP em tempo real
@@ -1771,20 +1911,22 @@ async function loadHosts() {
             refreshVisibleChartsForHost(h.name);
         }
 
-        // 3. Renderiza tabela NOC em alta densidade (Fase 3)
+        // 3. Renderiza tabela NOC em alta densidade
         renderNocTable(hosts);
 
-        // Sincroniza busca, filtros e badge de contagem
-        filterHosts();
+        // Sincroniza badge de contagem, chips de status, paginação e seleção em lote
+        updateHostsCountBadge(hosts.length);
         updateStatusChipCounts();
+        renderHostsPagination();
+        updateBulkSelectionBar();
     } catch (err) {
         console.error("Erro ao carregar lista de hosts:", err);
         if (div.querySelector(".skeleton-wrap")) {
             div.innerHTML = "<div class='ui-state ui-state-warning'>Não foi possível carregar os hosts.</div>";
         }
-        const tbody = document.getElementById("nocTableBody");
-        if (tbody && tbody.querySelector(".skeleton-row")) {
-            tbody.innerHTML = '<tr><td colspan="9" class="noc-table-empty">Não foi possível carregar os dados da tabela.</td></tr>';
+        const tbodyEl = document.getElementById("nocTableBody");
+        if (tbodyEl && tbodyEl.querySelector(".skeleton-row")) {
+            tbodyEl.innerHTML = '<tr><td colspan="10" class="noc-table-empty">Não foi possível carregar os dados da tabela.</td></tr>';
         }
     }
 }
@@ -2499,7 +2641,7 @@ async function submitModalEdit() {
                 if (oldCard) oldCard.remove();
                 currentHostsMap.delete(oldHostName);
             }
-            await loadHosts();
+            await Promise.all([loadHostGroups(), loadHosts()]);
         } else {
             const errData = res ? await res.json().catch(() => ({})) : {};
             showToast("error", errData.detail || "Erro ao salvar alterações do host.");
@@ -2876,7 +3018,9 @@ function iconSvg(name) {
         availability_type: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18V8M12 18V6M19 18v-4"/></svg>`,
         availability: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17l4-5 4 3 6-8"/></svg>`,
         edit: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 9-9-3-3-9 9-1 4zm10-13l3 3"/></svg>`,
-        trash: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l1 2h4v2H4V6h4l1-2zm-2 6h2v8H7v-8zm4 0h2v8h-2v-8zm4 0h2v8h-2v-8z"/></svg>`,
+        groups: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>`,
+        trash: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>`,
+        trash_outline: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>`,
         arrow_left: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg>`,
         arrow_right: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg>`,
         close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
@@ -3209,6 +3353,8 @@ async function softDeleteHost(hostId, hostName) {
     // Registra como exclusão pendente imediatamente para blindar contra respostas concorrentes de polling
     pendingDeletedHostNames.add(hostName);
     currentHostsMap.delete(hostName);
+    selectedHostIds.delete(Number(hostId));
+    updateBulkSelectionBar();
 
     // Destrói gráficos ativos para liberar memória
     destroyChartsForHost(hostName);
@@ -3254,6 +3400,7 @@ async function softDeleteHost(hostId, hostName) {
         selectedBulkDeactivateNames.delete(hostName);
         showToast("success", "Host movido para a lixeira.");
         await Promise.all([
+            loadHostGroups(),
             loadHosts(),
             loadTrashHosts(),
             loadBulkDeactivateHosts(),
@@ -3330,7 +3477,7 @@ function updateBulkDeactivateSelectionUI() {
     }
     if (actionBtn) {
         actionBtn.disabled = selectedCount === 0;
-        const trashIconSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l1 2h4v2H4V6h4l1-2zm-2 6h2v8H7v-8zm4 0h2v8h-2v-8zm4 0h2v8h-2v-8z"/></svg>`;
+        const trashIconSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>`;
         const actionLabel = selectedCount > 0
             ? `Mover selecionados (${selectedCount})`
             : "Mover selecionados para lixeira";
@@ -3459,6 +3606,10 @@ async function bulkDeactivateSelectedHosts() {
     }
 
     // Remoção visual imediata no Dashboard e proteção contra race condition de polling
+    for (const hid of hostIds) {
+        selectedHostIds.delete(Number(hid));
+    }
+    updateBulkSelectionBar();
     for (const hostName of hostNames) {
         pendingDeletedHostNames.add(hostName);
         destroyChartsForHost(hostName);
@@ -3501,6 +3652,7 @@ async function bulkDeactivateSelectedHosts() {
 
         showToast("success", data.detail || `${hostNames.length} host(s) movido(s) para a lixeira.`);
         await Promise.all([
+            loadHostGroups(),
             loadHosts(),
             loadTrashHosts(),
             loadBulkDeactivateHosts(),
@@ -3660,6 +3812,7 @@ async function restoreHost(hostId, hostName) {
 
         showToast("success", "Host restaurado com sucesso.");
         await Promise.all([
+            loadHostGroups(),
             loadHosts(),
             loadTrashHosts(),
             loadBulkDeactivateHosts(),
@@ -3698,6 +3851,7 @@ async function hardDeleteHost(hostId, hostName) {
 
         showToast("success", "Host excluído permanentemente.");
         await Promise.all([
+            loadHostGroups(),
             loadHosts(),
             loadTrashHosts(),
             loadDashboardSummary()
@@ -3972,15 +4126,13 @@ function syncStatusChips() {
 function updateStatusChipCounts() {
     const bar = document.getElementById("statusChips");
     if (!bar) return;
-    const counts = { all: 0, "bg-success": 0, "bg-warning": 0, "bg-danger": 0 };
-    document.querySelectorAll("#hosts .card").forEach((card) => {
-        counts.all += 1;
-        const dot = card.querySelector(".status-indicator");
-        if (!dot) return;
-        for (const key of ["bg-success", "bg-warning", "bg-danger"]) {
-            if (dot.classList.contains(key)) counts[key] += 1;
-        }
-    });
+    const sc = hostListState.statusCounts || {};
+    const counts = {
+        all: Number(sc.all) || 0,
+        "bg-success": Number(sc.UP) || 0,
+        "bg-warning": Number(sc.DEGRADED) || 0,
+        "bg-danger": Number(sc.DOWN) || 0
+    };
     bar.querySelectorAll(".status-chip").forEach((chip) => {
         const el = chip.querySelector(".status-chip-count");
         if (el) el.textContent = counts[chip.dataset.status] ?? 0;
@@ -4010,77 +4162,23 @@ function initStatusChips() {
     syncStatusChips();
 }
 
+function handleHostSearchInput() {
+    clearTimeout(hostSearchDebounceTimer);
+    hostSearchDebounceTimer = setTimeout(() => {
+        filterHosts();
+    }, 250);
+}
+
 function filterHosts() {
     const searchInput = document.getElementById("searchInput");
     const statusInput = document.getElementById("statusFilter");
-    const emptyState = document.getElementById("hostsEmptyState");
-    const countBadge = document.getElementById("hostsCountBadge");
     if (!searchInput || !statusInput) return;
 
-    const searchTerm = String(searchInput.value || "").toLowerCase().trim();
-    const statusFilter = String(statusInput.value || "all");
-    const cards = document.querySelectorAll("#hosts .card");
-    const rows = document.querySelectorAll("#nocTableBody tr.noc-row");
-
-    let visibleCardsCount = 0;
-
-    cards.forEach((card) => {
-        const hostTitleEl = card.querySelector(".host-title");
-        const hostAddrEl = card.querySelector(".host-addr");
-        const indicator = card.querySelector(".status-indicator");
-        if (!hostTitleEl || !hostAddrEl || !indicator) return;
-
-        const hostName = hostTitleEl.innerText.toLowerCase();
-        const hostAddr = hostAddrEl.innerText.toLowerCase();
-        
-        const matchesSearch = !searchTerm || hostName.includes(searchTerm) || hostAddr.includes(searchTerm);
-        const matchesStatus = statusFilter === "all" || indicator.classList.contains(statusFilter);
-
-        if (matchesSearch && matchesStatus) {
-            card.style.display = "";
-            visibleCardsCount++;
-        } else {
-            card.style.display = "none";
-        }
-    });
-
-    rows.forEach((row) => {
-        const hostNameEl = row.querySelector(".noc-device-name");
-        const hostAddrEl = row.querySelector(".noc-device-addr");
-        const indicator = row.querySelector(".status-indicator");
-        if (!hostNameEl || !hostAddrEl || !indicator) return;
-
-        const hostName = hostNameEl.innerText.toLowerCase();
-        const hostAddr = hostAddrEl.innerText.toLowerCase();
-
-        const matchesSearch = !searchTerm || hostName.includes(searchTerm) || hostAddr.includes(searchTerm);
-        const matchesStatus = statusFilter === "all" || indicator.classList.contains(statusFilter);
-
-        if (matchesSearch && matchesStatus) {
-            row.style.display = "";
-        } else {
-            row.style.display = "none";
-        }
-    });
-
-    const totalCount = cards.length > 0 ? cards.length : rows.length;
-    if (countBadge) {
-        if (searchTerm || statusFilter !== "all") {
-            countBadge.textContent = `${visibleCardsCount} de ${totalCount} hosts`;
-            countBadge.classList.add("is-filtered");
-        } else {
-            countBadge.textContent = `${totalCount} ${totalCount === 1 ? "host" : "hosts"}`;
-            countBadge.classList.remove("is-filtered");
-        }
-    }
-
-    if (emptyState) {
-        if (visibleCardsCount === 0 && totalCount > 0) {
-            emptyState.classList.remove("hidden");
-        } else {
-            emptyState.classList.add("hidden");
-        }
-    }
+    hostListState.search = String(searchInput.value || "").trim();
+    hostListState.status = String(statusInput.value || "all");
+    hostListState.page = 1;
+    persistHostFilterPreferences();
+    return loadHosts();
 }
 
 function clearHostFilters() {
@@ -4088,9 +4186,15 @@ function clearHostFilters() {
     const statusInput = document.getElementById("statusFilter");
     if (searchInput) searchInput.value = "";
     if (statusInput) statusInput.value = "all";
+    hostListState.search = "";
+    hostListState.status = "all";
+    hostListState.groupId = null;
+    hostListState.page = 1;
+    persistHostFilterPreferences();
     syncStatusChips();
     syncSummaryCardHighlight();
-    filterHosts();
+    renderCustomGroupsBar();
+    loadHosts();
     showToast("info", "Filtros limpos");
 }
 
@@ -4121,6 +4225,7 @@ if (!isLoginPage) {
             const icon = refreshBtn.querySelector(".refresh-icon") || refreshBtn.querySelector("svg");
             if (icon) icon.classList.add("spin");
             try {
+                await runTaskOnce("groups", loadHostGroups);
                 await runTaskOnce("hosts-full", loadHosts);
                 await runTaskOnce("summary", loadDashboardSummary);
             } finally {
@@ -4239,9 +4344,14 @@ if (!isLoginPage) {
 
     window.addEventListener("DOMContentLoaded", async () => {
         touchUserInteraction();
+        restoreHostFilterPreferences();
+        initHostGroupsUi();
         await preloadDiscoverySubnet();
         renderDiscoveredLanHosts();
-        await runTaskOnce("summary", loadDashboardSummary);
+        await Promise.all([
+            runTaskOnce("summary", loadDashboardSummary),
+            runTaskOnce("groups", loadHostGroups),
+        ]);
         await runTaskOnce("hosts-full", loadHosts);
         await runTaskOnce("trash", loadTrashHosts);
         await runTaskOnce("alerts", checkAlerts);
@@ -4256,6 +4366,13 @@ window.addEventListener("click", (event) => {
     const changePwdModal = document.getElementById("changePwdModal");
     const confirmEmptyTrashModal = document.getElementById("confirmEmptyTrashModal");
     const pwdModal = document.getElementById("pwdModal");
+    const groupFormModal = document.getElementById("groupFormModal");
+    const deleteGroupModal = document.getElementById("deleteGroupModal");
+    const assignGroupsModal = document.getElementById("assignGroupsModal");
+    const createHostModal = document.getElementById("createHostModal");
+    const networkDiscoveryModal = document.getElementById("networkDiscoveryModal");
+    const moreGroupsWrap = document.getElementById("moreGroupsWrap");
+    const moreGroupsMenu = document.getElementById("moreGroupsMenu");
 
     if (event.target === editModal) closeModal();
     if (event.target === trashModal) closeTrashModal();
@@ -4263,18 +4380,33 @@ window.addEventListener("click", (event) => {
     if (event.target === changePwdModal) closeChangePwdModal();
     if (event.target === confirmEmptyTrashModal) closeConfirmEmptyTrashModal();
     if (event.target === pwdModal) closeAppModal(pwdModal);
+    if (event.target === groupFormModal) closeGroupFormModal();
+    if (event.target === deleteGroupModal) closeDeleteGroupModal();
+    if (event.target === assignGroupsModal) closeAssignGroupsModal();
+    if (event.target === createHostModal) closeCreateHostModal();
+    if (event.target === networkDiscoveryModal) closeNetworkDiscoveryModal();
+
+    if (moreGroupsMenu && !moreGroupsMenu.classList.contains("hidden") && moreGroupsWrap && !moreGroupsWrap.contains(event.target)) {
+        closeMoreGroupsMenu();
+    }
 });
 
 window.addEventListener("keydown", (event) => {
     const activeModal = document.querySelector(".modal:not(.hidden)");
 
     if (event.key === "Escape") {
+        closeMoreGroupsMenu();
         if (activeModal) {
             event.preventDefault();
             closeModal();
             closeTrashModal();
             closeChangePwdModal();
             closeConfirmEmptyTrashModal();
+            closeGroupFormModal();
+            closeDeleteGroupModal();
+            closeAssignGroupsModal();
+            closeCreateHostModal();
+            closeNetworkDiscoveryModal();
             const pwdModal = document.getElementById("pwdModal");
             if (pwdModal) closeAppModal(pwdModal);
         }
@@ -4431,4 +4563,1023 @@ if (logoutBtn) {
 if (!isLoginPage) {
     initStatusChips();
     initViewMode();
+}
+
+/* ==========================================================================
+   GRUPOS PERSONALIZADOS, SELEÇÃO EM MASSA E PAGINAÇÃO SERVER-SIDE
+   ========================================================================== */
+
+const GROUP_ICONS = {
+    folder: {
+        label: "Pasta",
+        svg: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>`
+    },
+    server: {
+        label: "Servidor",
+        svg: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>`
+    },
+    layers: {
+        label: "Cluster",
+        svg: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>`
+    },
+    network: {
+        label: "Rede",
+        svg: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-5h14v5"/></svg>`
+    },
+    database: {
+        label: "Banco",
+        svg: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>`
+    },
+    shield: {
+        label: "Segurança",
+        svg: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`
+    },
+    cpu: {
+        label: "Compute",
+        svg: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>`
+    },
+    globe: {
+        label: "Externo",
+        svg: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`
+    }
+};
+
+function safeGroupColor(color) {
+    const clean = String(color || "").trim();
+    return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean : "#1a73e8";
+}
+
+function groupIconSvg(iconName) {
+    const item = GROUP_ICONS[String(iconName || "folder").toLowerCase()] || GROUP_ICONS.folder;
+    return item.svg;
+}
+
+function statusFilterToApi(val) {
+    if (val === "bg-success") return "UP";
+    if (val === "bg-warning") return "DEGRADED";
+    if (val === "bg-danger") return "DOWN";
+    return "";
+}
+
+function hasActiveHostFilters() {
+    return (
+        hostListState.groupId !== null ||
+        (hostListState.status && hostListState.status !== "all") ||
+        Boolean(String(hostListState.search || "").trim())
+    );
+}
+
+function persistHostFilterPreferences() {
+    try {
+        if (hostListState.groupId !== null && hostListState.groupId !== undefined) {
+            localStorage.setItem(HOST_FILTER_GROUP_KEY, String(hostListState.groupId));
+        } else {
+            localStorage.removeItem(HOST_FILTER_GROUP_KEY);
+        }
+        localStorage.setItem(HOST_FILTER_STATUS_KEY, hostListState.status || "all");
+        localStorage.setItem(HOST_FILTER_PAGE_SIZE_KEY, String(hostListState.pageSize || 24));
+    } catch (_) {}
+
+    if (typeof window !== "undefined" && window.history && window.location) {
+        try {
+            const url = new URL(window.location.href);
+            if (hostListState.groupId !== null && hostListState.groupId !== undefined) {
+                url.searchParams.set("group", String(hostListState.groupId));
+            } else {
+                url.searchParams.delete("group");
+            }
+            window.history.replaceState({}, "", url.toString());
+        } catch (_) {}
+    }
+}
+
+function restoreHostFilterPreferences() {
+    try {
+        const urlParams = new URLSearchParams(window.location.search || "");
+        const urlGroup = urlParams.get("group");
+        const storedGroup = localStorage.getItem(HOST_FILTER_GROUP_KEY);
+        const rawGroup = urlGroup !== null ? urlGroup : storedGroup;
+        if (rawGroup !== null && rawGroup !== "" && Number.isInteger(Number(rawGroup)) && Number(rawGroup) > 0) {
+            hostListState.groupId = Number(rawGroup);
+        } else {
+            hostListState.groupId = null;
+        }
+
+        const storedStatus = localStorage.getItem(HOST_FILTER_STATUS_KEY);
+        if (storedStatus && ["all", "bg-success", "bg-warning", "bg-danger"].includes(storedStatus)) {
+            hostListState.status = storedStatus;
+            const statusSelect = document.getElementById("statusFilter");
+            if (statusSelect) statusSelect.value = storedStatus;
+            syncStatusChips();
+        }
+
+        const storedPageSize = Number(localStorage.getItem(HOST_FILTER_PAGE_SIZE_KEY));
+        if ([24, 50, 100].includes(storedPageSize)) {
+            hostListState.pageSize = storedPageSize;
+            const pageSizeSelect = document.getElementById("hostsPageSizeSelect");
+            if (pageSizeSelect) pageSizeSelect.value = String(storedPageSize);
+        }
+    } catch (_) {}
+}
+
+function updateHostsCountBadge(visibleOnPage) {
+    const countBadge = document.getElementById("hostsCountBadge");
+    if (!countBadge) return;
+    const total = Number(hostListState.total) || 0;
+    const activeGroup = hostListState.groupId !== null ? hostGroupsById.get(Number(hostListState.groupId)) : null;
+
+    if (activeGroup) {
+        countBadge.textContent = `${total} ${total === 1 ? "host" : "hosts"} (${activeGroup.name})`;
+        countBadge.classList.add("is-filtered");
+    } else if (hasActiveHostFilters()) {
+        countBadge.textContent = `${total} ${total === 1 ? "host encontrado" : "hosts encontrados"}`;
+        countBadge.classList.add("is-filtered");
+    } else {
+        const displayTotal = total > 0 ? total : visibleOnPage;
+        countBadge.textContent = `${displayTotal} ${displayTotal === 1 ? "host" : "hosts"}`;
+        countBadge.classList.remove("is-filtered");
+    }
+}
+
+function buildHostGroupsBadgesHTML(host) {
+    const groups = Array.isArray(host?.groups) ? host.groups : [];
+    if (!groups.length) return "";
+    const hostId = Number(host.id);
+    const maxShow = 3;
+    const shown = groups.slice(0, maxShow);
+    const extraCount = groups.length - shown.length;
+
+    const pills = shown.map((g) => {
+        const gid = Number(g.id);
+        const color = safeGroupColor(g.color);
+        const name = escapeHtml(g.name);
+        return `
+            <span class="host-group-pill" style="--group-color:${color}" title="Filtrar pelo grupo ${name}">
+                <span class="host-group-pill-label" onclick="selectHostGroup(${gid})">${name}</span>
+                <button
+                    type="button"
+                    class="host-group-pill-remove"
+                    title="Remover deste grupo"
+                    aria-label="Remover ${escapeHtml(host.name)} do grupo ${name}"
+                    onclick="event.stopPropagation(); removeSingleHostFromGroup(${gid}, ${hostId})"
+                >&times;</button>
+            </span>
+        `;
+    }).join("");
+
+    const extraBadge = extraCount > 0
+        ? `<span class="host-group-pill" title="${extraCount} outro(s) grupo(s)">+${extraCount}</span>`
+        : "";
+
+    return pills + extraBadge;
+}
+
+async function loadHostGroups() {
+    try {
+        const res = await fetchWithAuth(`${API}/host-groups`);
+        if (!res || !res.ok) return;
+        const groups = await res.json();
+        if (!Array.isArray(groups)) return;
+
+        hostGroupsCache = groups;
+        hostGroupsById.clear();
+        for (const g of groups) {
+            hostGroupsById.set(Number(g.id), g);
+        }
+
+        if (hostListState.groupId !== null && !hostGroupsById.has(Number(hostListState.groupId))) {
+            hostListState.groupId = null;
+            hostListState.page = 1;
+            persistHostFilterPreferences();
+        }
+
+        renderCustomGroupsBar();
+        renderMoreGroupsList();
+        updateBulkSelectionBar();
+    } catch (err) {
+        console.warn("Falha ao carregar grupos personalizados:", err);
+    }
+}
+
+function renderCustomGroupsBar() {
+    const container = document.getElementById("customGroupsChips");
+    const moreWrap = document.getElementById("moreGroupsWrap");
+    const moreBadge = document.getElementById("moreGroupsBadge");
+    if (!container) return;
+
+    const activeId = hostListState.groupId !== null ? Number(hostListState.groupId) : null;
+    const allChipActive = activeId === null;
+
+    let html = `
+        <button
+            type="button"
+            class="group-chip ${allChipActive ? "active" : ""}"
+            role="tab"
+            aria-selected="${allChipActive ? "true" : "false"}"
+            onclick="selectHostGroup(null)"
+        >
+            <span>Todos os grupos</span>
+            <span class="status-chip-count">${hostGroupsCache.length}</span>
+        </button>
+    `;
+
+    let visibleGroups = hostGroupsCache.slice(0, MAX_VISIBLE_GROUP_CHIPS);
+    let overflowGroups = hostGroupsCache.slice(MAX_VISIBLE_GROUP_CHIPS);
+
+    if (activeId !== null && overflowGroups.some((g) => Number(g.id) === activeId)) {
+        const activeGroup = overflowGroups.find((g) => Number(g.id) === activeId);
+        if (activeGroup) {
+            const popped = visibleGroups.pop();
+            visibleGroups.push(activeGroup);
+            overflowGroups = hostGroupsCache.filter((g) => !visibleGroups.some((vg) => Number(vg.id) === Number(g.id)));
+            if (popped && !overflowGroups.some((g) => Number(g.id) === Number(popped.id))) {
+                overflowGroups.unshift(popped);
+            }
+        }
+    }
+
+    html += visibleGroups.map((g) => {
+        const gid = Number(g.id);
+        const isActive = activeId === gid;
+        const color = safeGroupColor(g.color);
+        const safeName = escapeHtml(g.name);
+        const total = Number(g.total_hosts) || 0;
+        const offline = Number(g.offline_count) || 0;
+        const degraded = Number(g.degraded_count) || 0;
+
+        const alertsHtml = `
+            ${offline > 0 ? `<span class="group-chip-alert-down" title="${offline} offline neste grupo">${offline} off</span>` : ""}
+            ${degraded > 0 ? `<span class="group-chip-alert-deg" title="${degraded} degradado(s) neste grupo">${degraded} deg</span>` : ""}
+        `;
+
+        return `
+            <div
+                class="group-chip ${isActive ? "active" : ""}"
+                style="--group-color:${color}"
+                role="tab"
+                tabindex="0"
+                aria-selected="${isActive ? "true" : "false"}"
+                onclick="selectHostGroup(${gid})"
+                onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectHostGroup(${gid});}"
+                title="${safeName} • ${total} host(s)${offline ? ` • ${offline} offline` : ""}${degraded ? ` • ${degraded} degradado(s)` : ""}"
+            >
+                <span class="group-chip-dot" aria-hidden="true"></span>
+                <span class="group-chip-icon">${groupIconSvg(g.icon)}</span>
+                <span>${safeName}</span>
+                <span class="group-chip-meta">
+                    <span class="status-chip-count">${total}</span>
+                    ${alertsHtml}
+                </span>
+                <span class="group-chip-actions">
+                    <button
+                        type="button"
+                        class="group-chip-action-btn"
+                        title="Renomear ou editar grupo"
+                        aria-label="Editar grupo ${safeName}"
+                        onclick="event.stopPropagation(); openGroupFormModal(${gid})"
+                    >${iconSvg("edit")}</button>
+                    <button
+                        type="button"
+                        class="group-chip-action-btn delete"
+                        title="Excluir grupo"
+                        aria-label="Excluir grupo ${safeName}"
+                        onclick="event.stopPropagation(); openDeleteGroupModal(${gid})"
+                    >${iconSvg("trash_outline")}</button>
+                </span>
+            </div>
+        `;
+    }).join("");
+
+    container.innerHTML = html;
+
+    if (moreWrap) {
+        if (overflowGroups.length > 0) {
+            moreWrap.classList.remove("hidden");
+            if (moreBadge) moreBadge.textContent = String(overflowGroups.length);
+            renderMoreGroupsList(overflowGroups);
+        } else {
+            moreWrap.classList.add("hidden");
+            closeMoreGroupsMenu();
+        }
+    }
+}
+
+function renderMoreGroupsList(explicitOverflow = null) {
+    const listBox = document.getElementById("moreGroupsList");
+    const searchInput = document.getElementById("moreGroupsSearch");
+    if (!listBox) return;
+
+    const overflowBase = Array.isArray(explicitOverflow)
+        ? explicitOverflow
+        : hostGroupsCache.slice(MAX_VISIBLE_GROUP_CHIPS);
+    const query = String(searchInput?.value || "").trim().toLowerCase();
+    const filtered = (query ? hostGroupsCache : overflowBase).filter((g) =>
+        String(g.name || "").toLowerCase().includes(query)
+    );
+
+    if (!filtered.length) {
+        listBox.innerHTML = `<small class="empty-state-desc" style="padding: 8px; display: block;">Nenhum grupo encontrado.</small>`;
+        return;
+    }
+
+    const activeId = hostListState.groupId !== null ? Number(hostListState.groupId) : null;
+    listBox.innerHTML = filtered.map((g) => {
+        const gid = Number(g.id);
+        const color = safeGroupColor(g.color);
+        const safeName = escapeHtml(g.name);
+        const isActive = activeId === gid;
+        return `
+            <div class="more-group-item ${isActive ? "active" : ""}">
+                <button type="button" class="more-group-select-btn" onclick="selectHostGroup(${gid}); closeMoreGroupsMenu();">
+                    <span class="group-chip-dot" style="background:${color}"></span>
+                    <span class="more-group-name">${safeName}</span>
+                    <span class="status-chip-count">${Number(g.total_hosts) || 0}</span>
+                </button>
+                <span class="group-chip-actions">
+                    <button type="button" class="group-chip-action-btn" title="Editar grupo" aria-label="Editar grupo ${safeName}" onclick="event.stopPropagation(); closeMoreGroupsMenu(); openGroupFormModal(${gid})">${iconSvg("edit")}</button>
+                    <button type="button" class="group-chip-action-btn delete" title="Excluir grupo" aria-label="Excluir grupo ${safeName}" onclick="event.stopPropagation(); closeMoreGroupsMenu(); openDeleteGroupModal(${gid})">${iconSvg("trash_outline")}</button>
+                </span>
+            </div>
+        `;
+    }).join("");
+}
+
+function closeMoreGroupsMenu() {
+    const menu = document.getElementById("moreGroupsMenu");
+    const btn = document.getElementById("moreGroupsBtn");
+    if (menu) menu.classList.add("hidden");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function toggleMoreGroupsMenu() {
+    const menu = document.getElementById("moreGroupsMenu");
+    const btn = document.getElementById("moreGroupsBtn");
+    if (!menu || !btn) return;
+    const isHidden = menu.classList.contains("hidden");
+    if (isHidden) {
+        renderMoreGroupsList();
+        menu.classList.remove("hidden");
+        btn.setAttribute("aria-expanded", "true");
+        const search = document.getElementById("moreGroupsSearch");
+        if (search) setTimeout(() => search.focus(), 30);
+    } else {
+        closeMoreGroupsMenu();
+    }
+}
+
+function selectHostGroup(groupId) {
+    const nextId = groupId === null || groupId === undefined ? null : Number(groupId);
+    if (nextId !== null && hostListState.groupId === nextId) {
+        hostListState.groupId = null;
+    } else {
+        hostListState.groupId = nextId;
+    }
+    hostListState.page = 1;
+    persistHostFilterPreferences();
+    renderCustomGroupsBar();
+    updateBulkSelectionBar();
+    loadHosts();
+}
+
+function renderGroupIconPicker() {
+    const picker = document.getElementById("groupIconPicker");
+    if (!picker) return;
+    picker.innerHTML = Object.entries(GROUP_ICONS).map(([key, item]) => {
+        const isSelected = key === selectedGroupIcon;
+        return `
+            <button
+                type="button"
+                class="icon-picker-btn ${isSelected ? "selected" : ""}"
+                data-icon="${key}"
+                role="radio"
+                aria-checked="${isSelected ? "true" : "false"}"
+                onclick="selectGroupIcon('${key}')"
+            >
+                ${item.svg}
+                <span>${item.label}</span>
+            </button>
+        `;
+    }).join("");
+}
+
+function selectGroupColor(colorHex) {
+    selectedGroupColor = safeGroupColor(colorHex);
+    const colorInput = document.getElementById("groupColorInput");
+    if (colorInput) colorInput.value = selectedGroupColor;
+    document.querySelectorAll("#groupColorSwatches .color-swatch").forEach((btn) => {
+        btn.classList.toggle("selected", btn.dataset.color?.toLowerCase() === selectedGroupColor.toLowerCase());
+    });
+}
+
+function selectGroupIcon(iconKey) {
+    selectedGroupIcon = GROUP_ICONS[iconKey] ? iconKey : "folder";
+    renderGroupIconPicker();
+}
+
+function openGroupFormModal(groupId = null) {
+    const modal = document.getElementById("groupFormModal");
+    const titleEl = document.getElementById("groupFormModalTitle");
+    const nameInput = document.getElementById("groupNameInput");
+    if (!modal || !nameInput) return;
+
+    const existing = groupId !== null ? hostGroupsById.get(Number(groupId)) : null;
+    editingGroupId = existing ? Number(existing.id) : null;
+
+    if (existing) {
+        if (titleEl) titleEl.textContent = "Editar grupo personalizado";
+        nameInput.value = existing.name || "";
+        selectGroupColor(existing.color || "#1a73e8");
+        selectGroupIcon(existing.icon || "folder");
+    } else {
+        if (titleEl) titleEl.textContent = "Novo grupo personalizado";
+        nameInput.value = "";
+        selectGroupColor("#1a73e8");
+        selectGroupIcon("folder");
+    }
+
+    openAppModal(modal);
+}
+
+function closeGroupFormModal() {
+    editingGroupId = null;
+    closeAppModal(document.getElementById("groupFormModal"));
+}
+
+async function submitGroupForm() {
+    const nameInput = document.getElementById("groupNameInput");
+    const saveBtn = document.getElementById("saveGroupFormBtn");
+    const name = String(nameInput?.value || "").trim();
+    if (!name) {
+        showToast("warning", "Informe o nome do grupo.");
+        if (nameInput) nameInput.focus();
+        return;
+    }
+
+    const originalText = getButtonLabel(saveBtn, "Salvar grupo");
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        setButtonLabel(saveBtn, "Salvando...");
+    }
+
+    const isEditing = editingGroupId !== null;
+    const url = isEditing ? `${API}/host-groups/${editingGroupId}` : `${API}/host-groups`;
+    const method = isEditing ? "PUT" : "POST";
+
+    try {
+        const res = await fetchWithAuth(url, {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                name,
+                color: selectedGroupColor,
+                icon: selectedGroupIcon
+            })
+        });
+        if (!res) return;
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            showToast("error", data.detail || "Não foi possível salvar o grupo.");
+            return;
+        }
+
+        const wasOpenedFromAssign = assignGroupsAfterGroupCreate;
+        assignGroupsAfterGroupCreate = false;
+
+        closeGroupFormModal();
+        showToast("success", isEditing ? "Grupo atualizado com sucesso." : `Grupo "${data.name || name}" criado!`);
+        await loadHostGroups();
+
+        if (wasOpenedFromAssign && data?.id) {
+            if (assignGroupsContext.mode === "single") {
+                assignGroupsTempSelectedIds.add(Number(data.id));
+            }
+            const assignModal = document.getElementById("assignGroupsModal");
+            if (assignModal && !assignModal.classList.contains("hidden")) {
+                renderAssignGroupsList();
+            }
+        } else {
+            await loadHosts();
+        }
+    } catch (err) {
+        console.error("Erro ao salvar grupo:", err);
+        showToast("error", "Falha de conexão ao salvar grupo.");
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            setButtonLabel(saveBtn, originalText);
+        }
+    }
+}
+
+function openDeleteGroupModal(groupId) {
+    const grp = hostGroupsById.get(Number(groupId));
+    if (!grp) return;
+    deletingGroupId = Number(grp.id);
+    const label = document.getElementById("deleteGroupNameLabel");
+    if (label) label.textContent = grp.name;
+    openAppModal(document.getElementById("deleteGroupModal"));
+}
+
+function closeDeleteGroupModal() {
+    deletingGroupId = null;
+    closeAppModal(document.getElementById("deleteGroupModal"));
+}
+
+async function confirmDeleteGroup() {
+    if (deletingGroupId === null) return;
+    const targetId = deletingGroupId;
+    const btn = document.getElementById("confirmDeleteGroupBtn");
+    const originalText = btn ? btn.textContent : "Sim, excluir grupo";
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Excluindo...";
+    }
+
+    try {
+        const res = await fetchWithAuth(`${API}/host-groups/${targetId}`, { method: "DELETE" });
+        if (!res) return;
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            showToast("error", data.detail || "Erro ao excluir grupo.");
+            return;
+        }
+
+        if (hostListState.groupId === targetId) {
+            hostListState.groupId = null;
+            hostListState.page = 1;
+            persistHostFilterPreferences();
+        }
+
+        closeDeleteGroupModal();
+        showToast("success", "Grupo excluído (hosts preservados).");
+        await Promise.all([loadHostGroups(), loadHosts()]);
+    } catch (err) {
+        showToast("error", "Falha de conexão ao excluir grupo.");
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = originalText;
+        }
+    }
+}
+
+// ======================
+// Seleção múltipla & Associação N:N
+// ======================
+function toggleHostSelection(hostId, checked) {
+    const hid = Number(hostId);
+    if (!Number.isFinite(hid) || hid <= 0) return;
+
+    if (checked) {
+        selectedHostIds.add(hid);
+    } else {
+        selectedHostIds.delete(hid);
+    }
+
+    const hostObj = Array.from(currentHostsMap.values()).find((h) => Number(h.id) === hid);
+    if (hostObj) {
+        const card = document.getElementById(`card-${hostObj.name}`);
+        if (card) card.classList.toggle("is-selected", checked);
+        const row = document.getElementById(`row-${hostObj.name}`);
+        if (row) row.classList.toggle("is-selected", checked);
+    }
+    document.querySelectorAll(`.host-select-check[data-host-id="${hid}"]`).forEach((cb) => {
+        cb.checked = checked;
+    });
+
+    updateBulkSelectionBar();
+}
+
+function toggleSelectAllCurrentPage() {
+    const hostsOnPage = Array.from(currentHostsMap.values());
+    if (!hostsOnPage.length) return;
+    const allSelected = hostsOnPage.every((h) => selectedHostIds.has(Number(h.id)));
+
+    hostsOnPage.forEach((h) => {
+        const hid = Number(h.id);
+        const nextChecked = !allSelected;
+        if (nextChecked) {
+            selectedHostIds.add(hid);
+        } else {
+            selectedHostIds.delete(hid);
+        }
+        const card = document.getElementById(`card-${h.name}`);
+        if (card) card.classList.toggle("is-selected", nextChecked);
+        const row = document.getElementById(`row-${h.name}`);
+        if (row) row.classList.toggle("is-selected", nextChecked);
+        document.querySelectorAll(`.host-select-check[data-host-id="${hid}"]`).forEach((cb) => {
+            cb.checked = nextChecked;
+        });
+    });
+
+    updateBulkSelectionBar();
+}
+
+function clearHostSelection() {
+    selectedHostIds.clear();
+    document.querySelectorAll(".host-select-check").forEach((cb) => { cb.checked = false; });
+    document.querySelectorAll("#hosts .card.is-selected, #nocTableBody tr.is-selected").forEach((el) => {
+        el.classList.remove("is-selected");
+    });
+    updateBulkSelectionBar();
+}
+
+function updateBulkSelectionBar() {
+    const bar = document.getElementById("bulkGroupActionBar");
+    const countEl = document.getElementById("bulkSelectedCount");
+    const removeBtn = document.getElementById("bulkRemoveFromGroupBtn");
+    const selectAllPageCb = document.getElementById("nocSelectAllPage");
+    const selectPageBtn = document.getElementById("selectPageHostsBtn");
+
+    const hostsOnPage = Array.from(currentHostsMap.values());
+    const allPageSelected = hostsOnPage.length > 0 && hostsOnPage.every((h) => selectedHostIds.has(Number(h.id)));
+
+    if (selectAllPageCb) {
+        selectAllPageCb.checked = allPageSelected;
+        selectAllPageCb.indeterminate = !allPageSelected && hostsOnPage.some((h) => selectedHostIds.has(Number(h.id)));
+    }
+    if (selectPageBtn) {
+        selectPageBtn.textContent = allPageSelected ? "Desmarcar página" : "Selecionar página";
+    }
+
+    if (!bar) return;
+    const count = selectedHostIds.size;
+    if (count === 0) {
+        bar.classList.add("hidden");
+        return;
+    }
+
+    bar.classList.remove("hidden");
+    if (countEl) {
+        countEl.textContent = `${count} selecionado(s)`;
+    }
+    if (removeBtn) {
+        removeBtn.classList.toggle("hidden", hostListState.groupId === null);
+    }
+}
+
+const assignGroupsTempSelectedIds = new Set();
+let assignGroupsAfterGroupCreate = false;
+
+function openHostGroupsModal(hostId, hostName) {
+    const hid = Number(hostId);
+    const cached = currentHostsMap.get(hostName);
+    const currentGroups = Array.isArray(cached?.groups) ? cached.groups : [];
+
+    assignGroupsContext = {
+        mode: "single",
+        hostId: hid,
+        hostIds: [hid],
+        hostName: hostName || `Host #${hid}`
+    };
+    assignGroupsTempSelectedIds.clear();
+    currentGroups.forEach((g) => assignGroupsTempSelectedIds.add(Number(g.id)));
+
+    const titleEl = document.getElementById("assignGroupsModalTitle");
+    const subEl = document.getElementById("assignGroupsModalSubtitle");
+    const searchEl = document.getElementById("assignGroupsSearch");
+    if (titleEl) titleEl.textContent = `Grupos de "${assignGroupsContext.hostName}"`;
+    if (subEl) subEl.textContent = "Marque os grupos personalizados aos quais este host pertence.";
+    if (searchEl) searchEl.value = "";
+
+    renderAssignGroupsList();
+    openAppModal(document.getElementById("assignGroupsModal"));
+}
+
+function openBulkAssignGroupsModal() {
+    const hostIds = Array.from(selectedHostIds).filter((id) => Number.isFinite(id) && id > 0);
+    if (!hostIds.length) {
+        showToast("warning", "Selecione pelo menos um host.");
+        return;
+    }
+
+    assignGroupsContext = {
+        mode: "bulk",
+        hostId: null,
+        hostIds,
+        hostName: ""
+    };
+    assignGroupsTempSelectedIds.clear();
+
+    const titleEl = document.getElementById("assignGroupsModalTitle");
+    const subEl = document.getElementById("assignGroupsModalSubtitle");
+    const searchEl = document.getElementById("assignGroupsSearch");
+    if (titleEl) titleEl.textContent = `Adicionar ${hostIds.length} host(s) ao grupo`;
+    if (subEl) subEl.textContent = "Selecione um ou mais grupos para vincular os hosts marcados.";
+    if (searchEl) searchEl.value = "";
+
+    renderAssignGroupsList();
+    openAppModal(document.getElementById("assignGroupsModal"));
+}
+
+function closeAssignGroupsModal() {
+    closeAppModal(document.getElementById("assignGroupsModal"));
+}
+
+function openCreateGroupFromAssign() {
+    assignGroupsAfterGroupCreate = true;
+    openGroupFormModal(null);
+}
+
+function renderAssignGroupsList() {
+    const listBox = document.getElementById("assignGroupsList");
+    const searchEl = document.getElementById("assignGroupsSearch");
+    if (!listBox) return;
+
+    if (!hostGroupsCache.length) {
+        listBox.innerHTML = `<div class="ui-state ui-state-empty" style="text-align:center;padding:16px;">Nenhum grupo criado ainda. Clique em "+ Novo grupo" para criar.</div>`;
+        return;
+    }
+
+    const query = String(searchEl?.value || "").trim().toLowerCase();
+    const filtered = hostGroupsCache.filter((g) => String(g.name || "").toLowerCase().includes(query));
+
+    if (!filtered.length) {
+        listBox.innerHTML = `<div class="ui-state ui-state-empty" style="text-align:center;padding:16px;">Nenhum grupo encontrado para essa busca.</div>`;
+        return;
+    }
+
+    listBox.innerHTML = filtered.map((g) => {
+        const gid = Number(g.id);
+        const color = safeGroupColor(g.color);
+        const safeName = escapeHtml(g.name);
+        const checked = assignGroupsTempSelectedIds.has(gid) ? "checked" : "";
+        return `
+            <label class="assign-group-item">
+                <div class="assign-group-item-left">
+                    <input
+                        type="checkbox"
+                        value="${gid}"
+                        ${checked}
+                        onchange="toggleAssignGroupTemp(${gid}, this.checked)"
+                    >
+                    <span class="group-chip-dot" style="background:${color}"></span>
+                    <span class="group-chip-icon" style="color:${color}">${groupIconSvg(g.icon)}</span>
+                    <strong>${safeName}</strong>
+                </div>
+                <span class="status-chip-count">${Number(g.total_hosts) || 0} host(s)</span>
+            </label>
+        `;
+    }).join("");
+}
+
+function toggleAssignGroupTemp(groupId, checked) {
+    const gid = Number(groupId);
+    if (checked) {
+        assignGroupsTempSelectedIds.add(gid);
+    } else {
+        assignGroupsTempSelectedIds.delete(gid);
+    }
+}
+
+async function submitAssignGroups() {
+    const saveBtn = document.getElementById("saveAssignGroupsBtn");
+    const originalText = getButtonLabel(saveBtn, "Salvar associações");
+    const targetGroups = Array.from(assignGroupsTempSelectedIds);
+
+    if (assignGroupsContext.mode === "bulk" && !targetGroups.length) {
+        showToast("warning", "Selecione pelo menos um grupo para adicionar os hosts.");
+        return;
+    }
+
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        setButtonLabel(saveBtn, "Salvando...");
+    }
+
+    try {
+        if (assignGroupsContext.mode === "single") {
+            const res = await fetchWithAuth(`${API}/hosts/${assignGroupsContext.hostId}/groups`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ group_ids: targetGroups })
+            });
+            if (!res) return;
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                showToast("error", data.detail || "Erro ao atualizar grupos do host.");
+                return;
+            }
+            showToast("success", `Grupos de "${assignGroupsContext.hostName}" atualizados.`);
+        } else {
+            const responses = await Promise.all(
+                targetGroups.map((gid) =>
+                    fetchWithAuth(`${API}/host-groups/${gid}/members`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ host_ids: assignGroupsContext.hostIds })
+                    })
+                )
+            );
+            const anyFailed = responses.some((r) => !r || !r.ok);
+            if (anyFailed) {
+                showToast("error", "Alguns vínculos não puderam ser salvos.");
+                return;
+            }
+            showToast("success", `${assignGroupsContext.hostIds.length} host(s) adicionado(s) a ${targetGroups.length} grupo(s).`);
+            clearHostSelection();
+        }
+
+        closeAssignGroupsModal();
+        await Promise.all([loadHostGroups(), loadHosts()]);
+    } catch (err) {
+        console.error("Erro ao associar grupos:", err);
+        showToast("error", "Falha de conexão ao salvar associações.");
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            setButtonLabel(saveBtn, originalText);
+        }
+    }
+}
+
+async function removeSingleHostFromGroup(groupId, hostId) {
+    try {
+        const res = await fetchWithAuth(`${API}/host-groups/${Number(groupId)}/members`, {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ host_ids: [Number(hostId)] })
+        });
+        if (!res || !res.ok) {
+            const err = res ? await res.json().catch(() => ({})) : {};
+            showToast("error", err.detail || "Não foi possível remover o host do grupo.");
+            return;
+        }
+        showToast("success", "Host removido do grupo.");
+        await Promise.all([loadHostGroups(), loadHosts()]);
+    } catch (_) {
+        showToast("error", "Falha de conexão ao remover host do grupo.");
+    }
+}
+
+async function bulkRemoveSelectedFromActiveGroup() {
+    if (hostListState.groupId === null) return;
+    const hostIds = Array.from(selectedHostIds).filter((id) => Number.isFinite(id) && id > 0);
+    if (!hostIds.length) return;
+
+    const grp = hostGroupsById.get(Number(hostListState.groupId));
+    const groupLabel = grp ? grp.name : "grupo selecionado";
+    if (!confirm(`Remover ${hostIds.length} host(s) selecionado(s) do grupo "${groupLabel}"?`)) return;
+
+    try {
+        const res = await fetchWithAuth(`${API}/host-groups/${hostListState.groupId}/members`, {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ host_ids: hostIds })
+        });
+        if (!res || !res.ok) {
+            const err = res ? await res.json().catch(() => ({})) : {};
+            showToast("error", err.detail || "Erro ao remover hosts do grupo.");
+            return;
+        }
+        clearHostSelection();
+        showToast("success", `Hosts removidos de "${groupLabel}".`);
+        await Promise.all([loadHostGroups(), loadHosts()]);
+    } catch (_) {
+        showToast("error", "Falha de conexão ao remover hosts do grupo.");
+    }
+}
+
+// ======================
+// Paginação server-side
+// ======================
+function goToHostsPage(nextPage) {
+    const safe = Math.max(1, Math.min(Number(hostListState.totalPages) || 1, Number(nextPage) || 1));
+    if (safe === hostListState.page) return;
+    hostListState.page = safe;
+    loadHosts();
+}
+
+function renderHostsPagination() {
+    const bar = document.getElementById("hostsPaginationBar");
+    const infoEl = document.getElementById("hostsPaginationInfo");
+    const btnsEl = document.getElementById("hostsPaginationButtons");
+    if (!bar || !infoEl || !btnsEl) return;
+
+    const total = Number(hostListState.total) || 0;
+    const page = Number(hostListState.page) || 1;
+    const pageSize = Number(hostListState.pageSize) || 24;
+    const totalPages = Math.max(1, Number(hostListState.totalPages) || 1);
+
+    if (total === 0) {
+        bar.classList.add("hidden");
+        return;
+    }
+
+    bar.classList.remove("hidden");
+    const startIdx = (page - 1) * pageSize + 1;
+    const endIdx = Math.min(total, page * pageSize);
+    infoEl.textContent = `Exibindo ${startIdx}–${endIdx} de ${total} ${total === 1 ? "host" : "hosts"}`;
+
+    if (totalPages <= 1) {
+        btnsEl.innerHTML = "";
+        return;
+    }
+
+    const pages = [];
+    const addPage = (p) => {
+        if (!pages.includes(p)) pages.push(p);
+    };
+    addPage(1);
+    for (let p = Math.max(2, page - 1); p <= Math.min(totalPages - 1, page + 1); p++) {
+        addPage(p);
+    }
+    addPage(totalPages);
+
+    let buttonsHtml = `
+        <button type="button" class="pagination-btn" ${page <= 1 ? "disabled" : ""} onclick="goToHostsPage(${page - 1})" aria-label="Página anterior">&lsaquo;</button>
+    `;
+    let prev = 0;
+    for (const p of pages) {
+        if (prev && p - prev > 1) {
+            buttonsHtml += `<span class="pagination-ellipsis">...</span>`;
+        }
+        buttonsHtml += `<button type="button" class="pagination-btn ${p === page ? "active" : ""}" onclick="goToHostsPage(${p})" aria-label="Página ${p}" ${p === page ? 'aria-current="page"' : ""}>${p}</button>`;
+        prev = p;
+    }
+    buttonsHtml += `
+        <button type="button" class="pagination-btn" ${page >= totalPages ? "disabled" : ""} onclick="goToHostsPage(${page + 1})" aria-label="Próxima página">&rsaquo;</button>
+    `;
+
+    btnsEl.innerHTML = buttonsHtml;
+}
+
+function initHostGroupsUi() {
+    const moreBtn = document.getElementById("moreGroupsBtn");
+    if (moreBtn && !moreBtn.dataset.bound) {
+        moreBtn.addEventListener("click", toggleMoreGroupsMenu);
+        moreBtn.dataset.bound = "true";
+    }
+
+    const moreSearch = document.getElementById("moreGroupsSearch");
+    if (moreSearch && !moreSearch.dataset.bound) {
+        moreSearch.addEventListener("input", () => renderMoreGroupsList());
+        moreSearch.dataset.bound = "true";
+    }
+
+    const swatches = document.getElementById("groupColorSwatches");
+    if (swatches && !swatches.dataset.bound) {
+        swatches.addEventListener("click", (e) => {
+            const swatch = e.target.closest(".color-swatch");
+            if (swatch && swatch.dataset.color) {
+                selectGroupColor(swatch.dataset.color);
+            }
+        });
+        swatches.dataset.bound = "true";
+    }
+
+    const colorInput = document.getElementById("groupColorInput");
+    if (colorInput && !colorInput.dataset.bound) {
+        colorInput.addEventListener("input", (e) => selectGroupColor(e.target.value));
+        colorInput.dataset.bound = "true";
+    }
+
+    const pageSizeSelect = document.getElementById("hostsPageSizeSelect");
+    if (pageSizeSelect && !pageSizeSelect.dataset.bound) {
+        pageSizeSelect.addEventListener("change", (e) => {
+            const nextSize = Number(e.target.value) || 24;
+            hostListState.pageSize = nextSize;
+            hostListState.page = 1;
+            persistHostFilterPreferences();
+            loadHosts();
+        });
+        pageSizeSelect.dataset.bound = "true";
+    }
+
+    const groupFormModalEl = document.getElementById("groupFormModal");
+    if (groupFormModalEl && !groupFormModalEl.dataset.bound) {
+        groupFormModalEl.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && e.target.id === "groupNameInput") {
+                e.preventDefault();
+                submitGroupForm();
+            }
+        });
+        groupFormModalEl.dataset.bound = "true";
+    }
+
+    renderGroupIconPicker();
+    renderCustomGroupsBar();
+}
+
+function openCreateHostModal() {
+    const modal = document.getElementById("createHostModal");
+    if (modal) openAppModal(modal);
+}
+
+function closeCreateHostModal() {
+    closeAppModal(document.getElementById("createHostModal"));
+}
+
+function openNetworkDiscoveryModal() {
+    const modal = document.getElementById("networkDiscoveryModal");
+    if (modal) {
+        openAppModal(modal);
+        preloadDiscoverySubnet();
+    }
+}
+
+function closeNetworkDiscoveryModal() {
+    closeAppModal(document.getElementById("networkDiscoveryModal"));
 }
