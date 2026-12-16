@@ -135,7 +135,8 @@ A heurística opera por caminhos rápidos determinísticos (*Fast-Path*), garant
 
 - **Varredura de Sub-rede com Calibração Dinâmica (*CIDR-Aware Timing*)**: Rota `/network/discover` realiza varredura Nmap em faixas privadas RFC 1918 (suportando até `/20` com 4.096 IPs), aplicando temporização adaptativa por máscara CIDR, sondagem assíncrona paralela de portas de serviço (`22, 53, 80, 443, 3000, 3306, 5432, 5672, 6379, 8000, 8080, 8443, 9187`) e resolução automática de nomes via DNS reverso (`PTR`) nos servidores DNS locais e SNMP `sysName.0`.
 - **Seleção e Importação em Lote**: Interface com botão interativo para "Selecionar todos / Desmarcar todos", permitindo importar múltiplos hosts simultaneamente (`POST /network/import`) com despacho imediato de checagens via RabbitMQ.
-- **Lixeira de Hosts Unitária e em Lote com Proteção**: Desativação lógica individual (`/hosts/{id}/deactivate`) ou em lote (`POST /hosts/bulk-deactivate`), permitindo restauração individual ou esvaziamento em massa protegido por modal de confirmação administrativa.
+- **Filtros Personalizados (Grupos N:N) e Paginação no Servidor**: Criação, edição (cor e ícone) e exclusão de grupos sem apagar hosts (`Backend/routes/groups.py`, tabelas `host_groups` e `host_group_members`), associação individual ou em massa por checkbox, barra de filtros combináveis (`grupo + status + busca`), escopo configurável (`NETSPOT_GROUPS_SCOPE=global|user`), contadores agregados e paginação server-side (`GET /hosts/paged`).
+- **Lixeira Unificada**: Botão `Lixeira` alinhado aos filtros de status abrindo o modal `#trashModal`, com aba de envio em lote de hosts ativos, restauração individual e esvaziamento em massa protegido por modal de confirmação administrativa.
 
 ---
 
@@ -196,7 +197,7 @@ A heurística opera por caminhos rápidos determinísticos (*Fast-Path*), garant
 
 ## 12. Suíte de Testes Automatizados (Pytest)
 
-A suíte de testes reside em `Backend/tests/` e conta com **86 testes automatizados (100% aprovados)**:
+A suíte de testes reside em `Backend/tests/` e conta com **93 testes automatizados (100% aprovados)**:
 - `test_alert_logic.py` e `alert_logic_checklist.py`: Máquina de estados de incidentes, supressão de alarmes falsos de firewall e cooldown anti-spam.
 - `test_checker.py`: Checadores assíncronos de Ping, TCP, HTTP e DNS.
 - `test_metrics.py`: Algoritmos de Health Score, SLA contínuo, Jitter e tendências de degradação.
@@ -205,6 +206,7 @@ A suíte de testes reside em `Backend/tests/` e conta com **86 testes automatiza
 - `test_api_routes.py`: Endpoints RESTful da API e integração de rotas.
 - `test_models_schemas.py`: Validação de contratos Pydantic e entidades SQLAlchemy.
 - `test_self_healing.py`: Autocura de conexões, Circuit Breaker, DLQ e anti-flapping.
+- `test_host_groups.py` (7 testes): CRUD e unicidade de grupos personalizados, filtro combinado `grupo + status`, relação N:N, contadores agregados, preservação dos hosts ao excluir grupo, paginação server-side (`GET /hosts/paged`) e isolamento por usuário (`NETSPOT_GROUPS_SCOPE=user`).
 - `test_audit_regressions.py` (42 testes): Testes de regressão cobrindo segurança (RBAC, bcrypt, lockout, XSS), descoberta LAN, paralelismo para 126 hosts, Frontend offline-first, infraestrutura Docker/N8N/Kathará e governança documental.
 
 Comandos para execução:

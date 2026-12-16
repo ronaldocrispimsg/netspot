@@ -1,10 +1,10 @@
 # NetSpot - Sistema Inteligente de Monitoramento de Rede (NOC Lite)
 
 ![NetSpot Architecture](https://img.shields.io/badge/Architecture-Clean%20Architecture-blue)
-![Release](https://img.shields.io/badge/Release-v1.1.0-blue)
+![Release](https://img.shields.io/badge/Release-v1.2.0-blue)
 ![Python](https://img.shields.io/badge/Backend-FastAPI%20%7C%20Python%203.11%2F3.12-green)
 ![Docker](https://img.shields.io/badge/Container-Docker%20%26%20Docker%20Compose-blueviolet)
-![Tests](https://img.shields.io/badge/Tests-86%2F86%20Passed%20(100%25)-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-93%2F93%20Passed%20(100%25)-brightgreen)
 ![Accessibility](https://img.shields.io/badge/Accessibility-WCAG%202.1%20AA%20Compliant-success)
 ![License](https://img.shields.io/badge/License-GPL--3.0-orange)
 
@@ -17,6 +17,7 @@ O sistema combina monitoramento ativo e passivo (**ICMP Ping, Portas TCP, HTTP/H
 > - [`docs/analise_projeto_netspot_wazlawick.html`](docs/analise_projeto_netspot_wazlawick.html): Documento de Análise e Projeto de Sistemas Orientados a Objetos do NetSpot (Método Wazlawick).
 > - [`docs/funcionalidades.md`](docs/funcionalidades.md): Especificação técnica exaustiva de cada módulo e regra de negócio.
 > - [`docs/kathara.md`](docs/kathara.md): Topologia e guia de execução nos laboratórios experimentais emulados Kathará (40 hosts e 126 hosts).
+> - [`docs/RELEASE_NOTES_v1.2.0.md`](docs/RELEASE_NOTES_v1.2.0.md): Histórico e notas da versão estável v1.2.0 (grupos personalizados, paginação server-side e UI polida).
 > - [`docs/RELEASE_NOTES_v1.1.0.md`](docs/RELEASE_NOTES_v1.1.0.md): Histórico e notas da versão estável v1.1.0 consolidada.
 
 ---
@@ -90,9 +91,10 @@ O projeto foi concebido seguindo os princípios da **Clean Architecture**, **SOL
     * **Focus Trap** nos modais (aprisionamento e restauração de foco via <kbd>Tab</kbd> / <kbd>Esc</kbd>);
     * Rótulos acessíveis e atributos ARIA em todos os elementos interativos.
   * **Operação Offline-First**: Zero dependência de CDNs externos (fontes locais `.woff2` e Chart.js embutido), ideal para redes corporativas isoladas.
-  * **Gestão Ergonômica de Hosts**:
-    * Descoberta de rede automática com seleção/desmarcação em lote;
-    * Lixeira de hosts com esvaziamento total protegido por modal de confirmação.
+  * **Gestão Ergonômica de Hosts e Grupos Personalizados**:
+    * **Filtros Personalizados (Grupos N:N)**: Criação, edição, cor, ícone e exclusão de grupos personalizados (escopo configurável via `NETSPOT_GROUPS_SCOPE=global|user`), barra de filtros combináveis (`grupo + status + busca`), contadores agregados, seleção múltipla em massa por checkbox e paginação no servidor (`GET /hosts/paged`);
+    * **Ações em Modais e Descoberta LAN**: Cartão compacto de ações (`Cadastrar host` e `Descoberta de rede (LAN)`) com seleção/desmarcação em lote;
+    * **Lixeira Unificada**: Botão `Lixeira` alinhado aos filtros de status abrindo o modal com envio em lote para lixeira, restauração e esvaziamento total protegido por modal de confirmação.
 
 ---
 
@@ -104,7 +106,7 @@ NetSpot/
 │   ├── routes/                 # Endpoints RESTful (/api/hosts, /healthz, etc.)
 │   ├── services/               # Circuit Breaker, Retenção, Notificações e Métricas
 │   ├── snmp/                   # Motor SNMP Multivendor (Discovery, Cache, OID Resolvers)
-│   ├── tests/                  # Suíte de Testes Automatizados (86 testes Pytest + smoke test)
+│   ├── tests/                  # Suíte de Testes Automatizados (93 testes Pytest + smoke test)
 │   ├── checker.py              # Sondagens assíncronas concorrentes (Ping, TCP, HTTP, DNS)
 │   ├── database.py             # Configuração e pool resiliente do SQLAlchemy
 │   ├── metrics.py              # Modelagem matemática de Health Score, SLA e Jitter
@@ -131,7 +133,7 @@ NetSpot/
 ├── scripts/snmp/               # Automação de setup de agentes SNMP (Linux e Windows)
 ├── arquitetura.md              # Documentação arquitetural linha por linha do repositório
 ├── docker-compose.yml          # Orquestração dos 5 containers do sistema
-├── .env.example                # Template sanitizado de variáveis de ambiente
+├── .env.example                # Template pronto para uso local (copiar para .env)
 ├── pyproject.toml              # Metadados e dependências do projeto Python
 └── LICENSE                     # Licença GNU General Public License v3.0 (GPL-3.0)
 ```
@@ -147,19 +149,19 @@ NetSpot/
 
 ### 1. Configurar o Arquivo de Ambiente (.env)
 
-Crie o arquivo `.env` a partir do modelo seguro `.env.example`:
+Crie o arquivo `.env` a partir do modelo `.env.example` (já preenchido com valores genéricos funcionais para ambiente local):
 
 ```bash
 cp .env.example .env
 ```
 
-Edite o `.env` definindo as credenciais desejadas:
+Se desejar, ajuste no `.env` as credenciais ou parâmetros opcionais:
 * **Banco de Dados**: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` e `DATABASE_URL`.
-* **Segurança**: `NETSPOT_SECRET_KEY` (chave de assinatura JWT) e `NETSPOT_DEFAULT_ADMIN_PASSWORD`.
-* **Mensageria**: `RABBITMQ_USER` e `RABBITMQ_PASSWORD`.
+* **Segurança**: `NETSPOT_SECRET_KEY` (chave de assinatura JWT) e `NETSPOT_DEFAULT_ADMIN_PASSWORD` (padrão inicial: `admin`).
+* **Mensageria**: `RABBITMQ_HOST` (padrão `rabbitmq` no Docker Compose), `RABBITMQ_USER` e `RABBITMQ_PASSWORD`.
 * **Automação N8N**: `N8N_BASIC_AUTH_USER` e `N8N_BASIC_AUTH_PASSWORD`.
-* **Telegram**: `NETSPOT_TELEGRAM_BOT_TOKEN` e `NETSPOT_TELEGRAM_CHAT_ID`.
-* **Parâmetros Operacionais**: `NETSPOT_PORT` (porta HTTP do Frontend, padrão `8080`), `NETSPOT_MONITOR_INTERVAL_SECONDS` (padrão `10`) e `NETSPOT_RETENTION_DAYS` (padrão `0`).
+* **Telegram (opcional)**: `NETSPOT_TELEGRAM_BOT_TOKEN` e `NETSPOT_TELEGRAM_CHAT_ID`.
+* **Parâmetros Operacionais**: `NETSPOT_PORT` (porta HTTP do Frontend, padrão `8080`), `NETSPOT_MONITOR_INTERVAL_SECONDS` (padrão `10`), `NETSPOT_RETENTION_DAYS` (padrão `0`) e `NETSPOT_GROUPS_SCOPE` (`global` ou `user`).
 
 ### 2. Inicializar o Ambiente em Containers
 
@@ -192,7 +194,7 @@ O Docker Compose iniciará automaticamente os 5 serviços interligados:
 
 ## 🧪 Suíte de Testes Automatizados (Pytest)
 
-A suíte de testes cobre integralmente checagens de rede, métricas de SLA, inferência de causa provável, expurgo de retenção, módulo SNMP multivendor, tolerância a falhas, segurança do Frontend e rotas autenticadas da API (**86/86 testes aprovados**).
+A suíte de testes cobre integralmente checagens de rede, métricas de SLA, inferência de causa provável, expurgo de retenção, módulo SNMP multivendor, grupos personalizados e paginação server-side, tolerância a falhas, segurança do Frontend e rotas autenticadas da API (**93/93 testes aprovados**).
 
 Para executar os testes no container backend:
 

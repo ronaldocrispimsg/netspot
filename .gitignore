@@ -2,48 +2,78 @@
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg
+*.egg-info/
+pip-wheel-metadata/
 
 # ===== Virtual env =====
 .venv/
 venv/
 env/
+ENV/
 
 # ===== Build / dist =====
 build/
 dist/
-*.egg-info/
+
+# ===== Testes e Cobertura =====
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# ===== Node / Frontend =====
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 
 # ===== IDE / Editor =====
 .vscode/
 .idea/
 *.swp
 *.swo
+*~
 
-# ===== OS =====
+# ===== OS & Arquivos Temporários =====
 .DS_Store
 Thumbs.db
+Desktop.ini
+*Zone.Identifier
+*.tmp
+*.bak
+*.orig
+*.drawio.bkp
 
 # ===== Logs =====
 *.log
 
-# ===== Banco de dados =====
+# ===== Banco de dados local =====
 *.db
 *.sqlite
 *.sqlite3
 
-# ===== Env files =====
+# ===== Env files & Certificados =====
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.crt
+docker-compose.override.yml
 
-# ===== UV / Poetry / Lock files (se não quiser versionar) =====
+# ===== Lock files (opcionais) =====
 uv.lock
 poetry.lock
 
 # ===== Cache =====
 .cache/
-.pytest_cache/
-.mypy_cache/
 
 # ===== Agentes e Arquivos Internos =====
 .agents/
@@ -64,4 +94,3 @@ scripts/script_para_gerar_diagramas.py
 script_para_gerar_diagramas.py
 scripts/audit_latex.py
 estrutura.txt
-*Zone.Identifier
