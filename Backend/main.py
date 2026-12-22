@@ -138,7 +138,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="NetSpot NOC Lite API",
     description="Sistema de Monitoramento de Redes com Foco em Prevenção de Falhas",
-    version="1.2.1",
+    version="1.2.2",
     lifespan=lifespan
 )
 

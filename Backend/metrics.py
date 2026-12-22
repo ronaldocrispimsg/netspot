@@ -501,7 +501,7 @@ def apply_preventive_logic(host, snmp_data=None, ignore_ping_metrics: bool = Fal
 
     if any(v < 85 for v in valid_slas):
         preventive_severity = max_severity(preventive_severity, "DEGRADED")
-        reasons.append("SLA instável")
+        reasons.append("Taxa de sucesso instável")
 
     # ---------- Jitter ----------
     jitter_ping = None if ignore_ping_metrics else host.jitter_ms_ping

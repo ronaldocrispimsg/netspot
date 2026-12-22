@@ -868,22 +868,22 @@ def infer_probable_cause(db: Session, host: Host) -> str:
         else:
             causes.append(f"Jitter alto na aplicação Web ({host.jitter_ms_http:.1f} ms)")
 
-    # 3. Taxa de Sucesso / SLA Móvel
+    # 3. Taxa de Sucesso Móvel (SLI)
     if host.sla_rolling_ping is not None and host.sla_rolling_ping < 95:
         if host.sla_rolling_ping < 85:
-            causes.append(f"SLA instável no Ping ({host.sla_rolling_ping:.1f}%)")
+            causes.append(f"Taxa de sucesso baixa no Ping ({host.sla_rolling_ping:.1f}%)")
         else:
             causes.append(f"Queda de sucesso no Ping ({host.sla_rolling_ping:.1f}%)")
 
     if host.sla_rolling_tcp is not None and host.sla_rolling_tcp < 95:
         if host.sla_rolling_tcp < 85:
-            causes.append(f"SLA instável em portas TCP ({host.sla_rolling_tcp:.1f}%)")
+            causes.append(f"Taxa de sucesso baixa em portas TCP ({host.sla_rolling_tcp:.1f}%)")
         else:
             causes.append(f"Falhas pontuais em portas TCP ({host.sla_rolling_tcp:.1f}%)")
 
     if bool(getattr(host, "http_enabled", True)) and host.sla_rolling_http is not None and host.sla_rolling_http < 95:
         if host.sla_rolling_http < 85:
-            causes.append(f"SLA instável na aplicação Web ({host.sla_rolling_http:.1f}%)")
+            causes.append(f"Taxa de sucesso baixa na aplicação Web ({host.sla_rolling_http:.1f}%)")
         else:
             causes.append(f"Falhas pontuais na aplicação Web ({host.sla_rolling_http:.1f}%)")
 

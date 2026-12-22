@@ -84,3 +84,76 @@ async def test_purge_old_data_handles_database_error():
     assert res["status"] == "error"
     assert "Conexao perdida" in res["error"]
     assert failing_db.rollback.called
+
+
+def test_get_max_check_history_default_and_custom(monkeypatch):
+    """Testa padrao (30000), valor customizado, desativacao (0) e valor invalido."""
+    from Backend.scheduler import get_max_check_history
+
+    monkeypatch.delenv("NETSPOT_MAX_CHECK_HISTORY", raising=False)
+    assert get_max_check_history() == 30000
+
+    monkeypatch.setenv("NETSPOT_MAX_CHECK_HISTORY", "")
+    assert get_max_check_history() == 30000
+
+    monkeypatch.setenv("NETSPOT_MAX_CHECK_HISTORY", "invalido")
+    assert get_max_check_history() == 30000
+
+    monkeypatch.setenv("NETSPOT_MAX_CHECK_HISTORY", "1500")
+    assert get_max_check_history() == 1500
+
+    monkeypatch.setenv("NETSPOT_MAX_CHECK_HISTORY", "0")
+    assert get_max_check_history() == 0
+
+
+@pytest.mark.asyncio
+async def test_cleanup_old_data_skips_trim_when_max_history_zero(monkeypatch):
+    """Testa se NETSPOT_MAX_CHECK_HISTORY=0 impede a execucao de trim_history."""
+    from unittest.mock import patch
+    from Backend import scheduler
+
+    monkeypatch.setenv("NETSPOT_RETENTION_DAYS", "0")
+    monkeypatch.setenv("NETSPOT_MAX_CHECK_HISTORY", "0")
+
+    mock_session = AsyncMock()
+    mock_cm = AsyncMock()
+    mock_cm.__aenter__.return_value = mock_session
+    mock_cm.__aexit__.return_value = False
+
+    with patch.object(scheduler, "AsyncSessionLocal", return_value=mock_cm), \
+         patch.object(scheduler, "trim_history", new_callable=AsyncMock) as mock_trim:
+        await scheduler.cleanup_old_data()
+
+    assert not mock_trim.called
+    assert not mock_session.execute.called
+
+
+@pytest.mark.asyncio
+async def test_cleanup_old_data_trims_when_max_history_positive(monkeypatch):
+    """Testa se NETSPOT_MAX_CHECK_HISTORY > 0 executa trim_history com o limite configurado."""
+    from unittest.mock import patch
+    from Backend import scheduler
+
+    monkeypatch.setenv("NETSPOT_RETENTION_DAYS", "0")
+    monkeypatch.setenv("NETSPOT_MAX_CHECK_HISTORY", "250")
+
+    fake_host = MagicMock()
+    fake_host.id = 7
+    fake_res = MagicMock()
+    fake_res.scalars.return_value.all.return_value = [fake_host]
+
+    mock_session = AsyncMock()
+    mock_session.execute.return_value = fake_res
+    mock_cm = AsyncMock()
+    mock_cm.__aenter__.return_value = mock_session
+    mock_cm.__aexit__.return_value = False
+
+    with patch.object(scheduler, "AsyncSessionLocal", return_value=mock_cm), \
+         patch.object(scheduler, "trim_history", new_callable=AsyncMock) as mock_trim:
+        await scheduler.cleanup_old_data()
+
+    assert mock_trim.call_count == 4
+    called_types = [call.args[2] for call in mock_trim.call_args_list]
+    assert called_types == ["ping", "tcp", "http", "dns"]
+    assert all(call.kwargs.get("limit") == 250 for call in mock_trim.call_args_list)
+    assert mock_session.commit.called

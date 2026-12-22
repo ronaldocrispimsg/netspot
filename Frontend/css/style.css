@@ -32,6 +32,36 @@ BASE
     --focus-ring: rgba(26, 115, 232, 0.45);
     --touch-min: 44px;
 
+    /* Escala unificada de raios e sombras (Design System NetSpot) */
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --radius-xl: 12px;
+    --radius-pill: 999px;
+    --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-md: 0 6px 18px rgba(15, 23, 42, 0.06), 0 2px 6px rgba(15, 23, 42, 0.04);
+    --shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.12), 0 4px 10px rgba(15, 23, 42, 0.06);
+
+    /* Tokens semânticos WCAG 2.1 AA (Tema Claro) */
+    --sem-success-fg: #166534;
+    --sem-success-bg: #dcfce7;
+    --sem-success-border: #86efac;
+    --sem-warning-fg: #92400e;
+    --sem-warning-bg: #fef3c7;
+    --sem-warning-border: #fcd34d;
+    --sem-degraded-fg: #9a3412;
+    --sem-degraded-bg: #ffedd5;
+    --sem-degraded-border: #fdba74;
+    --sem-danger-fg: #991b1b;
+    --sem-danger-bg: #fee2e2;
+    --sem-danger-border: #fca5a5;
+    --sem-info-fg: #1d4ed8;
+    --sem-info-bg: #dbeafe;
+    --sem-info-border: #93c5fd;
+    --sem-neutral-fg: #334155;
+    --sem-neutral-bg: #f1f5f9;
+    --sem-neutral-border: #cbd5e1;
+
     /* Escala tipográfica modular */
     --fs-xs: 0.75rem;
     --fs-sm: 0.875rem;
@@ -58,6 +88,29 @@ BASE
     --gradient-1: #202124;
     --gradient-2: #2d2e30;
     --focus-ring: rgba(138, 180, 248, 0.45);
+    --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.32);
+    --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.40);
+    --shadow-lg: 0 14px 32px rgba(0, 0, 0, 0.55);
+
+    /* Tokens semânticos WCAG 2.1 AA (Tema Escuro) */
+    --sem-success-fg: #86efac;
+    --sem-success-bg: #1b3a26;
+    --sem-success-border: #2e5c3e;
+    --sem-warning-fg: #fde68a;
+    --sem-warning-bg: #453518;
+    --sem-warning-border: #785c27;
+    --sem-degraded-fg: #fdba74;
+    --sem-degraded-bg: #472916;
+    --sem-degraded-border: #7c4623;
+    --sem-danger-fg: #fca5a5;
+    --sem-danger-bg: #4a2323;
+    --sem-danger-border: #7f3b3b;
+    --sem-info-fg: #93c5fd;
+    --sem-info-bg: #1e3250;
+    --sem-info-border: #355687;
+    --sem-neutral-fg: #cbd5e1;
+    --sem-neutral-bg: #333740;
+    --sem-neutral-border: #4b5160;
 }
 
 * {
@@ -7356,6 +7409,704 @@ html:not(.dark-theme) .theme-switch-icon-sun {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* ===== Notificações (Toasts) e Alertas do Dashboard — Design System + WCAG 2.1 AA ===== */
+.toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 12px 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    border-left-width: 4px;
+    border-left-style: solid;
+    background: var(--bg-panel);
+    color: var(--text-main);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08);
+    font-size: 0.86rem;
+    line-height: 1.4;
+    pointer-events: auto;
+    opacity: 0;
+    transform: translateY(-8px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.toast-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.toast-message {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-weight: 500;
+    color: var(--text-main);
+    overflow-wrap: break-word;
+}
+
+/* Cores WCAG 2.1 AA (>= 4.5:1 texto/ícone e >= 3:1 borda de estado) — Tema Claro */
+.toast-success { border-left-color: #166534; }
+.toast-success .toast-icon { background: #dcfce7; color: #166534; }
+
+.toast-error { border-left-color: #991b1b; }
+.toast-error .toast-icon { background: #fee2e2; color: #991b1b; }
+
+.toast-warning { border-left-color: #92400e; }
+.toast-warning .toast-icon { background: #fef3c7; color: #92400e; }
+
+.toast-info { border-left-color: #1d4ed8; }
+.toast-info .toast-icon { background: #dbeafe; color: #1d4ed8; }
+
+.notif-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    margin: -2px -2px -2px 2px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-soft);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.notif-close-btn:hover {
+    background: var(--bg-soft);
+    color: var(--text-main);
+    border-color: var(--line);
+}
+
+.notif-close-btn:focus-visible {
+    outline: 2px solid var(--primary) !important;
+    outline-offset: 1px !important;
+}
+
+@media (pointer: coarse) {
+    .notif-close-btn {
+        position: relative;
+    }
+    .notif-close-btn::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
+.alert-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: var(--bg-panel);
+    color: var(--text-main);
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    border-left-width: 5px;
+    border-left-style: solid;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+    pointer-events: auto;
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.alert-card.show {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.alert-card.hide {
+    opacity: 0;
+    transform: translateY(8px);
+}
+
+.alert-sev-healthy  { border-left-color: #166534 !important; }
+.alert-sev-warning  { border-left-color: #92400e !important; }
+.alert-sev-degraded { border-left-color: #9a3412 !important; }
+.alert-sev-critical { border-left-color: #991b1b !important; }
+.alert-sev-unknown  { border-left-color: #475569 !important; }
+
+.alert-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.alert-sev-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    flex-shrink: 0;
+    border-left-width: 0 !important;
+}
+
+.alert-sev-badge svg {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+}
+
+.alert-sev-badge.alert-sev-healthy  { background: #dcfce7; color: #166534; }
+.alert-sev-badge.alert-sev-warning  { background: #fef3c7; color: #92400e; }
+.alert-sev-badge.alert-sev-degraded { background: #ffedd5; color: #9a3412; }
+.alert-sev-badge.alert-sev-critical { background: #fee2e2; color: #991b1b; }
+.alert-sev-badge.alert-sev-unknown  { background: #dbeafe; color: #1d4ed8; }
+
+.alert-host-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--text-main);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.alert-transition {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-main);
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 5px 8px;
+    overflow-wrap: anywhere;
+}
+
+.alert-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.78rem;
+    color: var(--text-soft);
+}
+
+.alert-meta-sep {
+    opacity: 0.65;
+}
+
+.alert-timestamp {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Tema Escuro — WCAG 2.1 AA (>= 7:1 badges e bordas preservadas) */
+.dark-theme .toast {
+    background: var(--bg-panel) !important;
+    border-color: #4a4d52 !important;
+    color: var(--text-main) !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52) !important;
+}
+
+.dark-theme .toast-success { border-left-color: #86efac !important; }
+.dark-theme .toast-success .toast-icon { background: #1b3a26; color: #86efac; }
+
+.dark-theme .toast-error { border-left-color: #fca5a5 !important; }
+.dark-theme .toast-error .toast-icon { background: #4a2323; color: #fca5a5; }
+
+.dark-theme .toast-warning { border-left-color: #fde68a !important; }
+.dark-theme .toast-warning .toast-icon { background: #453518; color: #fde68a; }
+
+.dark-theme .toast-info { border-left-color: #93c5fd !important; }
+.dark-theme .toast-info .toast-icon { background: #1e3250; color: #93c5fd; }
+
+.dark-theme .alert-card {
+    background: var(--bg-panel) !important;
+    border-color: #4a4d52 !important;
+    color: var(--text-main) !important;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55) !important;
+}
+
+.dark-theme .alert-sev-healthy  { border-left-color: #86efac !important; }
+.dark-theme .alert-sev-warning  { border-left-color: #fde68a !important; }
+.dark-theme .alert-sev-degraded { border-left-color: #fdba74 !important; }
+.dark-theme .alert-sev-critical { border-left-color: #fca5a5 !important; }
+.dark-theme .alert-sev-unknown  { border-left-color: #93c5fd !important; }
+
+.dark-theme .alert-sev-badge.alert-sev-healthy  { background: #1b3a26; color: #86efac; }
+.dark-theme .alert-sev-badge.alert-sev-warning  { background: #453518; color: #fde68a; }
+.dark-theme .alert-sev-badge.alert-sev-degraded { background: #472916; color: #fdba74; }
+.dark-theme .alert-sev-badge.alert-sev-critical { background: #4a2323; color: #fca5a5; }
+.dark-theme .alert-sev-badge.alert-sev-unknown  { background: #1e3250; color: #93c5fd; }
+
+.dark-theme .alert-transition {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: #4a4d52;
+    color: var(--text-main);
+}
+
+.dark-theme .notif-close-btn {
+    color: #b0b7c3;
+}
+
+.dark-theme .notif-close-btn:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    border-color: #5f6368;
+}
+
+/* ==========================================================================
+   PADRONIZAÇÃO GLOBAL DO DESIGN SYSTEM MODERNO (CARDS, BORDAS, CORES & WCAG AA)
+   ========================================================================== */
+
+/* 1. Superfícies Principais (radius-xl: 12px, borda e elevação unificadas) */
+.panel-section,
+.overview-card,
+.card,
+.modal-content,
+.login-box,
+.chart-box,
+.empty-state-box,
+.pagination-bar,
+.groups-bar,
+.noc-table-wrap,
+.skeleton-card {
+    border-radius: var(--radius-xl);
+}
+
+.overview-card {
+    background: var(--bg-panel);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-sm);
+}
+
+.login-box {
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-lg);
+}
+
+.panel-section {
+    box-shadow: var(--shadow-md);
+}
+
+.modal-content {
+    background: var(--bg-panel);
+    color: var(--text-main);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-lg);
+}
+
+.sidebar-menu {
+    background: var(--bg-panel);
+    color: var(--text-main);
+    border-right: 1px solid var(--line);
+    box-shadow: var(--shadow-lg);
+}
+
+/* 2. Sub-cards, Painéis Internos e Itens de Lista (radius-lg: 10px) */
+.summary-card,
+.host-section-card,
+.host-meta-item,
+.snmp-section,
+.snmp-kpi-card,
+.snmp-traffic-panel,
+.incident-row,
+.timeline-item,
+.timeline-empty,
+.trash-item,
+.history-box,
+.ports-field,
+.snmp-enable-switch,
+.network-discovery-list,
+.ui-state {
+    border-radius: var(--radius-lg);
+}
+
+.summary-card {
+    box-shadow: var(--shadow-sm);
+}
+
+.host-section-card,
+.snmp-kpi-card,
+.snmp-traffic-panel {
+    border-color: var(--line);
+    background: var(--bg-panel);
+}
+
+.host-meta-item,
+.snmp-section,
+.history-box,
+.ports-field,
+.snmp-enable-switch,
+.network-discovery-list {
+    border-color: var(--line);
+    background: var(--bg-soft);
+}
+
+.chart-box {
+    border-color: var(--line);
+    background: var(--bg-panel);
+    box-shadow: var(--shadow-sm);
+}
+
+.chart-box canvas {
+    border-color: var(--line);
+    border-radius: var(--radius-lg);
+}
+
+.chart-empty {
+    border-color: var(--line);
+    border-radius: var(--radius-lg);
+}
+
+/* 3. Cartões de Host — Listras de Estado WCAG AA no Claro e RESTAURADAS no Escuro */
+.card {
+    border: 1px solid var(--line);
+    background: var(--bg-panel);
+    box-shadow: var(--shadow-md);
+}
+
+.card:hover {
+    box-shadow: var(--shadow-lg);
+}
+
+.card.card-state-up {
+    border-left: 4px solid var(--sem-success-fg) !important;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fdf9 100%);
+}
+
+.card.card-state-degraded {
+    border-left: 4px solid var(--sem-warning-fg) !important;
+    background: linear-gradient(180deg, #ffffff 0%, #fffdf5 100%);
+}
+
+.card.card-state-down {
+    border-left: 4px solid var(--sem-danger-fg) !important;
+    background: linear-gradient(180deg, #ffffff 0%, #fef8f8 100%);
+}
+
+.card.card-state-critical {
+    border-left: 4px solid #7f1d1d !important;
+    background: linear-gradient(180deg, #ffffff 0%, #fef4f4 100%);
+    box-shadow: 0 8px 20px rgba(153, 27, 27, 0.14);
+}
+
+.dark-theme .card {
+    background-color: #22242a !important;
+    border-color: #3d424e !important;
+    box-shadow: var(--shadow-md) !important;
+}
+
+.dark-theme .card.card-state-up {
+    border-left: 4px solid var(--sem-success-fg) !important;
+    background: linear-gradient(180deg, #22242a 0%, rgba(134, 239, 172, 0.05) 100%) !important;
+}
+
+.dark-theme .card.card-state-degraded {
+    border-left: 4px solid var(--sem-warning-fg) !important;
+    background: linear-gradient(180deg, #22242a 0%, rgba(253, 230, 138, 0.05) 100%) !important;
+}
+
+.dark-theme .card.card-state-down,
+.dark-theme .card.card-state-critical {
+    border-left: 4px solid var(--sem-danger-fg) !important;
+    background: linear-gradient(180deg, #22242a 0%, rgba(252, 165, 165, 0.06) 100%) !important;
+}
+
+.dark-theme .host-meta-item small {
+    font-size: 0.68rem !important;
+}
+
+/* Botão fechar/excluir do card padronizado ao sistema (28x28, radius-md: 8px) */
+.host-delete-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-md);
+    background: #b91c1c;
+    color: #ffffff;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+
+.host-delete-btn:hover {
+    background: #991b1b;
+    filter: none;
+    transform: translateY(-1px);
+}
+
+/* 4. Badges, Pills e Indicadores Semânticos — 100% WCAG 2.1 AA (Claro e Escuro) */
+.host-monitor-flag {
+    border-radius: var(--radius-pill);
+    background: var(--sem-neutral-bg);
+    border-color: var(--sem-neutral-border);
+    color: var(--sem-neutral-fg);
+}
+
+.host-monitor-flag.running {
+    background: var(--sem-success-bg) !important;
+    border-color: var(--sem-success-border) !important;
+    color: var(--sem-success-fg) !important;
+}
+
+.host-monitor-flag.paused {
+    background: var(--sem-neutral-bg) !important;
+    border-color: var(--sem-neutral-border) !important;
+    color: var(--sem-neutral-fg) !important;
+}
+
+.host-monitor-flag.down {
+    background: var(--sem-danger-bg) !important;
+    border-color: var(--sem-danger-border) !important;
+    color: var(--sem-danger-fg) !important;
+}
+
+.host-monitor-flag.degraded {
+    background: var(--sem-warning-bg) !important;
+    border-color: var(--sem-warning-border) !important;
+    color: var(--sem-warning-fg) !important;
+}
+
+.incident-badge {
+    border-radius: var(--radius-pill);
+    background: var(--sem-danger-bg);
+    border-color: var(--sem-danger-border);
+    color: var(--sem-danger-fg);
+}
+
+.web-check-badge {
+    border-radius: var(--radius-pill);
+}
+
+.web-check-on {
+    background: var(--sem-success-bg);
+    border-color: var(--sem-success-border);
+    color: var(--sem-success-fg);
+}
+
+.web-check-off {
+    background: var(--sem-neutral-bg);
+    border-color: var(--sem-neutral-border);
+    color: var(--sem-neutral-fg);
+}
+
+.cause-pill {
+    border-radius: var(--radius-md);
+}
+
+.cause-pill.cause-normal {
+    background: var(--sem-neutral-bg);
+    border-color: var(--sem-neutral-border);
+    color: var(--text-main);
+}
+
+.cause-pill.cause-warning {
+    background: var(--sem-warning-bg) !important;
+    border-color: var(--sem-warning-border) !important;
+    color: var(--sem-warning-fg) !important;
+}
+
+.cause-pill.cause-critical {
+    background: var(--sem-danger-bg) !important;
+    border-color: var(--sem-danger-border) !important;
+    color: var(--sem-danger-fg) !important;
+}
+
+.snmp-tag {
+    border-radius: var(--radius-pill);
+}
+
+.snmp-tag-off {
+    background: var(--sem-neutral-bg);
+    border: 1px solid var(--sem-neutral-border);
+    color: var(--sem-neutral-fg);
+}
+
+.network-exists-badge {
+    background: var(--sem-neutral-bg);
+    border: 1px solid var(--sem-neutral-border);
+    color: var(--sem-neutral-fg);
+    border-radius: var(--radius-pill);
+}
+
+.dark-theme .network-discovery-item {
+    border-bottom-color: var(--line);
+}
+
+.dark-theme .snmp-switch {
+    background: #5f6368;
+}
+
+/* 5. Página de Incidentes & Timeline — Cards Modernos e Listras Preservadas no Escuro */
+.incidents-page-card {
+    padding: 16px;
+}
+
+.incident-row {
+    border: 1px solid var(--line);
+    background: var(--bg-panel);
+    padding: 12px 14px;
+    box-shadow: var(--shadow-sm);
+}
+
+.incident-row:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-md);
+}
+
+.incident-row.incident-open {
+    border-left: 4px solid var(--sem-danger-fg) !important;
+}
+
+.incident-row.incident-closed {
+    border-left: 4px solid var(--sem-success-fg) !important;
+}
+
+.incident-status-tag {
+    border-radius: var(--radius-pill);
+    padding: 2px 9px;
+    font-weight: 700;
+    border: 1px solid transparent;
+}
+
+.incident-status-tag.incident-open {
+    background: var(--sem-danger-bg);
+    border-color: var(--sem-danger-border);
+    color: var(--sem-danger-fg);
+}
+
+.incident-status-tag.incident-closed {
+    background: var(--sem-success-bg);
+    border-color: var(--sem-success-border);
+    color: var(--sem-success-fg);
+}
+
+.dark-theme .incident-row {
+    background: var(--bg-soft) !important;
+    border-color: var(--line) !important;
+    color: var(--text-main) !important;
+}
+
+.dark-theme .incident-row.incident-open {
+    border-left: 4px solid var(--sem-danger-fg) !important;
+}
+
+.dark-theme .incident-row.incident-closed {
+    border-left: 4px solid var(--sem-success-fg) !important;
+}
+
+.timeline-badge-open {
+    background: var(--sem-danger-bg);
+    border-color: var(--sem-danger-border);
+    color: var(--sem-danger-fg);
+}
+
+.timeline-badge-closed {
+    background: var(--sem-success-bg);
+    border-color: var(--sem-success-border);
+    color: var(--sem-success-fg);
+}
+
+.timeline-item-open,
+.timeline-item.text-danger {
+    border-left-color: var(--sem-danger-fg) !important;
+}
+
+.timeline-item-closed,
+.timeline-item.text-success {
+    border-left-color: var(--sem-success-fg) !important;
+}
+
+/* 6. Tabela NOC — Badges Modernos (radius-sm: 6px) e Contraste WCAG 2.1 AA */
+.noc-sla-badge.sla-high { color: var(--sem-success-fg); }
+.noc-sla-badge.sla-mid  { color: var(--sem-warning-fg); }
+.noc-sla-badge.sla-low  { color: var(--sem-danger-fg); }
+
+.dark-theme .noc-sla-badge.sla-high { color: var(--sem-success-fg); }
+.dark-theme .noc-sla-badge.sla-mid  { color: var(--sem-warning-fg); }
+.dark-theme .noc-sla-badge.sla-low  { color: var(--sem-danger-fg); }
+
+.noc-badge-off,
+.noc-badge-proto,
+.noc-port-pill {
+    border-radius: var(--radius-sm);
+}
+
+.noc-badge-proto.proto-ok,
+.dark-theme .noc-badge-proto.proto-ok {
+    background: var(--sem-success-bg);
+    color: var(--sem-success-fg);
+    border: 1px solid var(--sem-success-border);
+}
+
+.noc-badge-proto.proto-err,
+.dark-theme .noc-badge-proto.proto-err {
+    background: var(--sem-danger-bg);
+    color: var(--sem-danger-fg);
+    border: 1px solid var(--sem-danger-border);
+}
+
+/* 7. Modal da Lixeira & Estados de UI — Consistência Claro/Escuro */
+.dark-theme .trash-list {
+    background: transparent !important;
+}
+
+.trash-item {
+    box-shadow: var(--shadow-sm);
+}
+
+.ui-state.ui-state-success {
+    background: var(--sem-success-bg) !important;
+    border-color: var(--sem-success-border) !important;
+    color: var(--sem-success-fg) !important;
+}
+
+.ui-state.ui-state-warning {
+    background: var(--sem-warning-bg) !important;
+    border-color: var(--sem-warning-border) !important;
+    color: var(--sem-warning-fg) !important;
+}
+
+.ui-state.ui-state-error {
+    background: var(--sem-danger-bg) !important;
+    border-color: var(--sem-danger-border) !important;
+    color: var(--sem-danger-fg) !important;
+}
+
+.ui-state.ui-state-info {
+    background: var(--sem-info-bg) !important;
+    border-color: var(--sem-info-border) !important;
+    color: var(--sem-info-fg) !important;
+}
+
+/* 8. Indicadores de Status (bolinhas) e Cores Utilitárias WCAG AA */
+.status-indicator.bg-success { background: #15803d; }
+.status-indicator.bg-warning { background: #b45309; }
+.status-indicator.bg-danger  { background: #b91c1c; }
+.status-indicator.bg-secondary { background: #475569; }
+
+.dark-theme .status-indicator.bg-success { background: #86efac; }
+.dark-theme .status-indicator.bg-warning { background: #fde68a; }
+.dark-theme .status-indicator.bg-danger  { background: #fca5a5; }
+.dark-theme .status-indicator.bg-secondary { background: #94a3b8; }
+
+.dark-theme .text-danger { color: var(--sem-danger-fg); }
+.dark-theme .text-success { color: var(--sem-success-fg); }
 
 
 

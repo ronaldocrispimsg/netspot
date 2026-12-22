@@ -95,6 +95,10 @@ function ensureToastContainer() {
         container = document.createElement("div");
         container.id = "toastContainer";
         container.className = "toast-container";
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Notificações do sistema");
+        container.setAttribute("aria-live", "polite");
+        container.setAttribute("aria-atomic", "false");
         document.body.appendChild(container);
     }
     return container;
@@ -102,25 +106,93 @@ function ensureToastContainer() {
 
 const VALID_TOAST_TYPES = new Set(["success", "error", "warning", "info"]);
 
-function showToast(type, message, duration = 3200) {
+function notificationIconSvg(kind) {
+    const svgs = {
+        success: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`,
+        error: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`,
+        warning: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`,
+        info: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`,
+        close: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`
+    };
+    return svgs[kind] || svgs.info;
+}
+
+function attachAutoDismiss(el, duration, onRemove) {
+    let remaining = duration;
+    let startedAt = Date.now();
+    let timerId = null;
+    let removed = false;
+
+    const dismiss = () => {
+        if (removed) return;
+        removed = true;
+        if (timerId) clearTimeout(timerId);
+        el.classList.remove("show");
+        el.classList.add("hide");
+        setTimeout(() => {
+            if (typeof onRemove === "function") onRemove();
+            el.remove();
+        }, 220);
+    };
+
+    const start = () => {
+        if (removed) return;
+        startedAt = Date.now();
+        timerId = setTimeout(dismiss, Math.max(remaining, 800));
+    };
+
+    const pause = () => {
+        if (removed || !timerId) return;
+        clearTimeout(timerId);
+        timerId = null;
+        remaining = Math.max(remaining - (Date.now() - startedAt), 1200);
+    };
+
+    el.addEventListener("mouseenter", pause);
+    el.addEventListener("mouseleave", start);
+    el.addEventListener("focusin", pause);
+    el.addEventListener("focusout", start);
+
+    start();
+    return dismiss;
+}
+
+function showToast(type, message, duration = 4200) {
     if (!VALID_TOAST_TYPES.has(type) && VALID_TOAST_TYPES.has(message)) {
         const tmp = type;
         type = message;
         message = tmp;
     }
+    const safeType = VALID_TOAST_TYPES.has(type) ? type : "info";
     const container = ensureToastContainer();
     const toast = document.createElement("div");
-    toast.className = `toast toast-${type || "info"}`;
-    toast.textContent = message;
+    toast.className = `toast toast-${safeType}`;
+    toast.setAttribute("role", safeType === "error" ? "alert" : "status");
+    toast.setAttribute("aria-live", safeType === "error" ? "assertive" : "polite");
+
+    const iconWrap = document.createElement("span");
+    iconWrap.className = "toast-icon";
+    iconWrap.innerHTML = notificationIconSvg(safeType);
+
+    const body = document.createElement("span");
+    body.className = "toast-message";
+    body.textContent = String(message ?? "");
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "notif-close-btn";
+    closeBtn.setAttribute("aria-label", "Fechar notificação");
+    closeBtn.title = "Fechar";
+    closeBtn.innerHTML = notificationIconSvg("close");
+
+    toast.appendChild(iconWrap);
+    toast.appendChild(body);
+    toast.appendChild(closeBtn);
     container.appendChild(toast);
 
     requestAnimationFrame(() => toast.classList.add("show"));
-
-    setTimeout(() => {
-        toast.classList.remove("show");
-        toast.classList.add("hide");
-        setTimeout(() => toast.remove(), 240);
-    }, duration);
+    const dismiss = attachAutoDismiss(toast, duration);
+    closeBtn.addEventListener("click", dismiss);
 }
 
 function getButtonLabel(btn, fallback = "") {
@@ -1099,7 +1171,7 @@ function buildHostCardHTML(h) {
         <div class="face-nav">
             <div class="face-segmented-control" role="tablist" aria-label="Faces do card de monitoramento">
                 <button type="button" class="face-pill active" data-face-num="1" role="tab" aria-selected="true" title="Face 1: Resumo do host" onclick='setHostFace(${escapeJsSingleQuotedAttr(h.name)}, 1)'>Resumo</button>
-                <button type="button" class="face-pill" data-face-num="2" role="tab" aria-selected="false" title="Face 2: Métricas de rede e SLA" onclick='setHostFace(${escapeJsSingleQuotedAttr(h.name)}, 2)'>Rede</button>
+                <button type="button" class="face-pill" data-face-num="2" role="tab" aria-selected="false" title="Face 2: Métricas de rede e taxa de sucesso" onclick='setHostFace(${escapeJsSingleQuotedAttr(h.name)}, 2)'>Rede</button>
                 <button type="button" class="face-pill" data-face-num="3" role="tab" aria-selected="false" title="Face 3: Hardware e telemetria SNMP" onclick='setHostFace(${escapeJsSingleQuotedAttr(h.name)}, 3)'>SNMP</button>
             </div>
             <div class="icon-actions">
@@ -3202,12 +3274,25 @@ function shouldRenderAlertCard(alert) {
     return true;
 }
 
+function alertSeverityMeta(severity) {
+    const normalized = String(severity || "").toUpperCase();
+    if (normalized === "HEALTHY") return { label: "Recuperado", icon: "success", isUrgent: false };
+    if (normalized === "WARNING") return { label: "Atenção", icon: "warning", isUrgent: false };
+    if (normalized === "DEGRADED") return { label: "Degradado", icon: "warning", isUrgent: true };
+    if (normalized === "CRITICAL") return { label: "Crítico", icon: "error", isUrgent: true };
+    return { label: "Info", icon: "info", isUrgent: false };
+}
+
 function showAlertCard(alert) {
     const box = document.getElementById("alert-container");
     if (!box) return;
 
     const card = document.createElement("div");
-    card.className = `alert-card ${alertSeverityClass(alert.severity)}`;
+    const sevClass = alertSeverityClass(alert.severity);
+    const sevMeta = alertSeverityMeta(alert.severity);
+    card.className = `alert-card ${sevClass}`;
+    card.setAttribute("role", sevMeta.isUrgent ? "alert" : "status");
+    card.setAttribute("aria-live", sevMeta.isUrgent ? "assertive" : "polite");
 
     const fromValue = alert.old_status ?? "N/A";
     const toValue = alert.new_status ?? "N/A";
@@ -3216,27 +3301,36 @@ function showAlertCard(alert) {
     const transitionText = `${fromLabel} → ${toLabel}`;
     const rawTransitionText = `${fromValue} → ${toValue}`;
     const showRawTransition = String(fromValue).includes(".") || String(toValue).includes(".") || String(alert.alert_type || "").toUpperCase() === "DNS_CHANGE";
+    const endpoint = `${alert.host_address ?? ""}${alert.host_port ? `:${alert.host_port}` : ""}`;
 
     card.innerHTML = `
-        <div class="alert-header">
-            <strong>${escapeHtml(alert.host_name)}</strong>
+        <div class="alert-card-head">
+            <span class="alert-sev-badge ${sevClass}">
+                ${notificationIconSvg(sevMeta.icon)}
+                <span>${escapeHtml(sevMeta.label)}</span>
+            </span>
+            <strong class="alert-host-title">${escapeHtml(alert.host_name)}</strong>
+            <button type="button" class="notif-close-btn alert-close-btn" aria-label="Fechar alerta de ${escapeHtml(alert.host_name)}" title="Fechar">${notificationIconSvg("close")}</button>
         </div>
-        <div class="alert-subtitle">
+        <div class="alert-transition">
             ${escapeHtml(showRawTransition ? rawTransitionText : transitionText)}
         </div>
-        <div class="alert-subtitle">
-            ${escapeHtml(alert.host_address)}${alert.host_port ? `:${escapeHtml(alert.host_port)}` : ""} | ${escapeHtml(alertTypeLabel(alert.alert_type ?? "STATUS_CHANGE"))}
+        <div class="alert-meta">
+            <span class="alert-meta-item">${escapeHtml(endpoint)}</span>
+            <span class="alert-meta-sep" aria-hidden="true">•</span>
+            <span class="alert-meta-item">${escapeHtml(alertTypeLabel(alert.alert_type ?? "STATUS_CHANGE"))}</span>
         </div>
-        <div class="alert-subtitle">
-            ${formatApiDateTime(alert.timestamp)}
-        </div>
+        <div class="alert-timestamp">${escapeHtml(formatApiDateTime(alert.timestamp))}</div>
     `;
 
     box.appendChild(card);
+    requestAnimationFrame(() => card.classList.add("show"));
 
-    setTimeout(() => {
-        card.remove();
-    }, 12000);
+    const dismiss = attachAutoDismiss(card, 12000);
+    const closeBtn = card.querySelector(".alert-close-btn");
+    if (closeBtn) {
+        closeBtn.addEventListener("click", dismiss);
+    }
 }
 
 function triggerAllFrontendAlerts() {

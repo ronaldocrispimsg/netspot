@@ -915,6 +915,24 @@ async def trim_history(db, host_id, check_type, limit=500):
         await db.delete(row)
 
 
+def get_max_check_history() -> int:
+    """
+    Retorna o limite maximo de registros por host e tipo de check (NETSPOT_MAX_CHECK_HISTORY).
+    Padrao: 30000. Valores <= 0 desativam o corte por quantidade (trim_history).
+    """
+    raw = os.getenv("NETSPOT_MAX_CHECK_HISTORY", "30000").strip()
+    if raw == "":
+        return 30000
+    try:
+        return int(raw)
+    except ValueError:
+        logger.warning(
+            "[RETENÇÃO DE DADOS] Valor inválido para NETSPOT_MAX_CHECK_HISTORY=%r; usando padrão 30000.",
+            raw,
+        )
+        return 30000
+
+
 async def cleanup_old_data():
     async with AsyncSessionLocal() as db:
         try:
@@ -922,14 +940,24 @@ async def cleanup_old_data():
             stats = await purge_old_data(db)
             logger.info(f"[RETENÇÃO DE DADOS] Limpeza executada com base no NETSPOT_RETENTION_DAYS ({stats['retention_days']} dias): {stats['check_results']} checks, {stats['snmp_metrics']} snmp removidos.")
 
-            stmt = select(Host)
-            res = await db.execute(stmt)
-            hosts = res.scalars().all()
-            for host in hosts:
-                for c_type in ["ping", "tcp", "http", "dns"]:
-                    await trim_history(db, host.id, c_type, limit=30000)
-            await db.commit()
-            logger.info("Limpeza de histórico concluída.")
+            max_history = get_max_check_history()
+            if max_history <= 0:
+                logger.info(
+                    "[RETENÇÃO DE DADOS] Corte por quantidade desativado (NETSPOT_MAX_CHECK_HISTORY=%s).",
+                    max_history,
+                )
+            else:
+                stmt = select(Host)
+                res = await db.execute(stmt)
+                hosts = res.scalars().all()
+                for host in hosts:
+                    for c_type in ["ping", "tcp", "http", "dns"]:
+                        await trim_history(db, host.id, c_type, limit=max_history)
+                await db.commit()
+                logger.info(
+                    "Limpeza de histórico concluída (limite=%s por host/protocolo).",
+                    max_history,
+                )
         except Exception:
             logger.exception("[CLEANUP ERROR]")
             await db.rollback()

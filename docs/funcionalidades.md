@@ -197,7 +197,7 @@ A heurística opera por caminhos rápidos determinísticos (*Fast-Path*), garant
 
 ## 12. Suíte de Testes Automatizados (Pytest)
 
-A suíte de testes reside em `Backend/tests/` e conta com **93 testes automatizados (100% aprovados)**:
+A suíte de testes reside em `Backend/tests/` e conta com **96 testes automatizados (100% aprovados)**:
 - `test_alert_logic.py` e `alert_logic_checklist.py`: Máquina de estados de incidentes, supressão de alarmes falsos de firewall e cooldown anti-spam.
 - `test_checker.py`: Checadores assíncronos de Ping, TCP, HTTP e DNS.
 - `test_metrics.py`: Algoritmos de Health Score, SLA contínuo, Jitter e tendências de degradação.
