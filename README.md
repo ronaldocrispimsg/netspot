@@ -1,10 +1,10 @@
 # NetSpot - Sistema Inteligente de Monitoramento de Rede (NOC Lite)
 
 ![NetSpot Architecture](https://img.shields.io/badge/Architecture-Clean%20Architecture-blue)
-![Release](https://img.shields.io/badge/Release-v1.2.1-blue)
+![Release](https://img.shields.io/badge/Release-v1.2.2-blue)
 ![Python](https://img.shields.io/badge/Backend-FastAPI%20%7C%20Python%203.11%2F3.12-green)
 ![Docker](https://img.shields.io/badge/Container-Docker%20%26%20Docker%20Compose-blueviolet)
-![Tests](https://img.shields.io/badge/Tests-93%2F93%20Passed%20(100%25)-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-96%2F96%20Passed%20(100%25)-brightgreen)
 ![Accessibility](https://img.shields.io/badge/Accessibility-WCAG%202.1%20AA%20Compliant-success)
 ![License](https://img.shields.io/badge/License-GPL--3.0-orange)
 
@@ -17,6 +17,7 @@ O sistema combina monitoramento ativo e passivo (**ICMP Ping, Portas TCP, HTTP/H
 > - [`docs/analise_projeto_netspot_wazlawick.html`](docs/analise_projeto_netspot_wazlawick.html): Documento de Análise e Projeto de Sistemas Orientados a Objetos do NetSpot (Método Wazlawick).
 > - [`docs/funcionalidades.md`](docs/funcionalidades.md): Especificação técnica exaustiva de cada módulo e regra de negócio.
 > - [`docs/kathara.md`](docs/kathara.md): Topologia e guia de execução nos laboratórios experimentais emulados Kathará (40 hosts e 126 hosts).
+> - [`docs/RELEASE_NOTES_v1.2.2.md`](docs/RELEASE_NOTES_v1.2.2.md): Notas da versão v1.2.2 (SLI, WCAG 2.1 AA, Design System padronizado, `NETSPOT_MAX_CHECK_HISTORY` e diagramas P/B).
 > - [`docs/RELEASE_NOTES_v1.2.1.md`](docs/RELEASE_NOTES_v1.2.1.md): Notas da versão v1.2.1 (template Telegram, bootstrap automático do n8n via `.env` e fixação de imagem).
 > - [`docs/RELEASE_NOTES_v1.2.0.md`](docs/RELEASE_NOTES_v1.2.0.md): Histórico e notas da versão estável v1.2.0 (grupos personalizados, paginação server-side e UI polida).
 > - [`docs/RELEASE_NOTES_v1.1.0.md`](docs/RELEASE_NOTES_v1.1.0.md): Histórico e notas da versão estável v1.1.0 consolidada.
@@ -107,7 +108,7 @@ NetSpot/
 │   ├── routes/                 # Endpoints RESTful (/api/hosts, /healthz, etc.)
 │   ├── services/               # Circuit Breaker, Retenção, Notificações e Métricas
 │   ├── snmp/                   # Motor SNMP Multivendor (Discovery, Cache, OID Resolvers)
-│   ├── tests/                  # Suíte de Testes Automatizados (93 testes Pytest + smoke test)
+│   ├── tests/                  # Suíte de Testes Automatizados (96 testes Pytest + smoke test)
 │   ├── checker.py              # Sondagens assíncronas concorrentes (Ping, TCP, HTTP, DNS)
 │   ├── database.py             # Configuração e pool resiliente do SQLAlchemy
 │   ├── metrics.py              # Modelagem matemática de Health Score, SLA e Jitter
@@ -195,7 +196,7 @@ O Docker Compose iniciará automaticamente os 5 serviços interligados:
 
 ## 🧪 Suíte de Testes Automatizados (Pytest)
 
-A suíte de testes cobre integralmente checagens de rede, métricas de SLA, inferência de causa provável, expurgo de retenção, módulo SNMP multivendor, grupos personalizados e paginação server-side, tolerância a falhas, segurança do Frontend e rotas autenticadas da API (**93/93 testes aprovados**).
+A suíte de testes cobre integralmente checagens de rede, métricas de SLA, inferência de causa provável, expurgo de retenção, módulo SNMP multivendor, grupos personalizados e paginação server-side, tolerância a falhas, segurança do Frontend e rotas autenticadas da API (**96/96 testes aprovados**).
 
 Para executar os testes no container backend:
 

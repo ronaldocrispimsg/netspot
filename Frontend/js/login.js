@@ -26,31 +26,92 @@
             container = document.createElement("div");
             container.id = "toastContainer";
             container.className = "toast-container";
+            container.setAttribute("role", "region");
+            container.setAttribute("aria-label", "Notificações do sistema");
             container.setAttribute("aria-live", "polite");
+            container.setAttribute("aria-atomic", "false");
             document.body.appendChild(container);
         }
         return container;
     }
 
-    function showToast(type, message, duration = 3200) {
+    function toastIconSvg(kind) {
+        const svgs = {
+            success: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`,
+            error: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`,
+            warning: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`,
+            info: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`,
+            close: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`
+        };
+        return svgs[kind] || svgs.info;
+    }
+
+    function showToast(type, message, duration = 4200) {
         if (!VALID_TOAST_TYPES.has(type) && VALID_TOAST_TYPES.has(message)) {
             const tmp = type;
             type = message;
             message = tmp;
         }
+        const safeType = VALID_TOAST_TYPES.has(type) ? type : "info";
         const container = ensureToastContainer();
         const toast = document.createElement("div");
-        toast.className = `toast toast-${type || "info"}`;
-        toast.textContent = message;
+        toast.className = `toast toast-${safeType}`;
+        toast.setAttribute("role", safeType === "error" ? "alert" : "status");
+        toast.setAttribute("aria-live", safeType === "error" ? "assertive" : "polite");
+
+        const iconWrap = document.createElement("span");
+        iconWrap.className = "toast-icon";
+        iconWrap.innerHTML = toastIconSvg(safeType);
+
+        const body = document.createElement("span");
+        body.className = "toast-message";
+        body.textContent = String(message ?? "");
+
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "notif-close-btn";
+        closeBtn.setAttribute("aria-label", "Fechar notificação");
+        closeBtn.title = "Fechar";
+        closeBtn.innerHTML = toastIconSvg("close");
+
+        toast.appendChild(iconWrap);
+        toast.appendChild(body);
+        toast.appendChild(closeBtn);
         container.appendChild(toast);
 
         requestAnimationFrame(() => toast.classList.add("show"));
 
-        setTimeout(() => {
+        let removed = false;
+        let remaining = duration;
+        let startedAt = Date.now();
+        let timerId = null;
+
+        const dismiss = () => {
+            if (removed) return;
+            removed = true;
+            if (timerId) clearTimeout(timerId);
             toast.classList.remove("show");
             toast.classList.add("hide");
-            setTimeout(() => toast.remove(), 240);
-        }, duration);
+            setTimeout(() => toast.remove(), 220);
+        };
+        const start = () => {
+            if (removed) return;
+            startedAt = Date.now();
+            timerId = setTimeout(dismiss, Math.max(remaining, 800));
+        };
+        const pause = () => {
+            if (removed || !timerId) return;
+            clearTimeout(timerId);
+            timerId = null;
+            remaining = Math.max(remaining - (Date.now() - startedAt), 1200);
+        };
+
+        toast.addEventListener("mouseenter", pause);
+        toast.addEventListener("mouseleave", start);
+        toast.addEventListener("focusin", pause);
+        toast.addEventListener("focusout", start);
+        closeBtn.addEventListener("click", dismiss);
+        start();
     }
 
     // ==========================================

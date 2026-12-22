@@ -285,7 +285,7 @@ def test_inactive_http_does_not_penalize_host_severity():
     )
     sev, reasons = apply_preventive_logic(h)
     assert sev == "HEALTHY"
-    assert "SLA instável" not in reasons
+    assert "Taxa de sucesso instável" not in reasons
     assert "Queda de taxa de sucesso" not in reasons
 
 
@@ -1253,7 +1253,7 @@ def test_phase4_documentation_consistency_and_links():
         assert "SistemaMonitoramentoDeRede-NOC" not in doc_txt
 
     # 2. README.md alinhado
-    assert "93/93" in readme_txt
+    assert "96/96" in readme_txt
     assert "netspot-db" in readme_txt
     assert "NETSPOT_PORT" in readme_txt
 
@@ -1261,7 +1261,7 @@ def test_phase4_documentation_consistency_and_links():
     assert "pool_size=35" in func_txt
     assert "compute_health" in func_txt
     assert "Lab-126hosts" in func_txt
-    assert "93 testes automatizados" in func_txt
+    assert "96 testes automatizados" in func_txt
 
     # 4. docs/kathara.md alinhado
     assert "172.17.0.2" in kathara_txt

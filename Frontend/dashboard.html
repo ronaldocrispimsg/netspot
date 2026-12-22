@@ -182,7 +182,7 @@
               <th scope="col" class="noc-th-status">Status</th>
               <th scope="col" class="noc-th-device">Dispositivo</th>
               <th scope="col" class="noc-th-health">Saúde</th>
-              <th scope="col" class="noc-th-sla">SLA (10m)</th>
+              <th scope="col" class="noc-th-sla">Disponib. (10m)</th>
               <th scope="col" class="noc-th-ping">Ping</th>
               <th scope="col" class="noc-th-web">Web Check</th>
               <th scope="col" class="noc-th-tcp">Portas TCP</th>
@@ -220,9 +220,9 @@
     </div>
 </section>
 
-<div id="toastContainer" class="toast-container"></div>
+<div id="toastContainer" class="toast-container" role="region" aria-label="Notificações do sistema" aria-live="polite" aria-atomic="false"></div>
 
-    <div id="alert-container"></div>
+<div id="alert-container" class="alert-container" role="region" aria-label="Alertas de monitoramento" aria-live="polite" aria-atomic="false"></div>
 
 <div id="editModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
   <div class="modal-content">
